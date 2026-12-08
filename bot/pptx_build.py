@@ -15,12 +15,13 @@ log = logging.getLogger("buyurtma.pptx")
 DEFAULT_BUNDLE = "minimal"
 
 
-def build(deck: dict, bundle_id: str | None = None, language: str = "uz") -> bytes:
+def build(deck: dict, bundle_id: str | None = None, language: str = "uz", threed: bool = False) -> bytes:
     """deck + dizayn (bundle) -> .pptx baytlari.
 
     bundle_id yo'q yoki noma'lum bo'lsa standart dizayn ishlatiladi. Mavzuga
     avtomatik moslashtirish uchun chaqiruvchi avval bundles.resolve() dan
-    bundle_id oladi.
+    bundle_id oladi. threed=True bo'lsa muqova va og'ir kontent slaydlari
+    to'liq 3D sahna (bot/threed.py) bo'lib pishiriladi — faqat 3D tarifida.
     """
     bid = bundle_id if bundles.is_known(bundle_id) else DEFAULT_BUNDLE
     b = bundles.get(bid) or {}
@@ -28,4 +29,4 @@ def build(deck: dict, bundle_id: str | None = None, language: str = "uz") -> byt
                                        "card_bg": "F2F4F7", "muted": "5B6472"}
     return pptx_v2.build(deck, palette, language=language,
                          display_font=bundles.pptx_display_font(bid), design=b.get("design"),
-                         bundle_id=bid)
+                         bundle_id=bid, threed=threed)

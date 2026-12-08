@@ -103,8 +103,8 @@ GROUP_HELP = (
 _SLIDE_STYLES = {
     "slides:taqdimot": ("🖥️ Taqdimot (Slayd)", "Sodda, aniq, akademik slaydlar.", 8),
     "slides:3d": ("🧊 3D taqdimot",
-                  "Zamonaviy, qatlamli, vizual kuchli slaydlar; "
-                  "stat_grid va cards layoutlaridan ko'proq foydalaning.", 9),
+                  "Zamonaviy, qatlamli, vizual kuchli 3D slaydlar; raqamlar uchun "
+                  "stat_grid, g'oyalar uchun cards va two_column layoutlaridan ko'proq foydalaning.", 12),
     "slides:pro": ("💼 Professional slayd",
                    "Konsalting darajasidagi professional slaydlar; "
                    "har slaydda bitta asosiy fikr, aniq struktura.", 13),
@@ -398,7 +398,10 @@ async def _run_generation(tg: Telegram, chat_id: str, raw: str) -> None:
         return
     style = st.get("style", "")
     gen_key = st.get("key", "")
-    tier = "pro" if gen_key == "slides:pro" else ""
+    # 3D ham, Professional ham konsalting-daraja (pro) kontent oladi; 3D qo'shimcha
+    # ravishda to'liq 3D sahna vizuallari bilan pishiriladi — eng qimmat, eng kuchli tarif.
+    threed = gen_key == "slides:3d"
+    tier = "pro" if gen_key in ("slides:pro", "slides:3d") else ""
     tier_label = _SLIDE_STYLES.get(gen_key, ("🖥️ Taqdimot",))[0]
     picked = st.get("design")
     # «auto» yoki tanlanmagan bo'lsa — mavzuga mos dizaynni o'zi topadi
@@ -417,7 +420,7 @@ async def _run_generation(tg: Telegram, chat_id: str, raw: str) -> None:
                                      extra=style, progress=progress, tier=tier)
         if progress:
             await progress("Fayl yig'ilyapti…")
-        data = pptx_build.build(deck, bundle_id, language="uz")
+        data = pptx_build.build(deck, bundle_id, language="uz", threed=threed)
     except ai.ProviderError as e:
         log.warning("provayder xato (taqdimot · %s): %s", topic, e)
         _say = (lambda t: tg.edit_message(chat_id, msg_id, t)) if msg_id else (lambda t: tg.send_message(chat_id, t))

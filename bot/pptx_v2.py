@@ -1328,7 +1328,7 @@ def _plate_for(layout: str, plates: Dict[str, str]) -> Optional[str]:
 
 def build(deck: dict, palette: Dict[str, str], language: str = "uz", display_font: str = "Arial",
           design: Optional[Dict[str, str]] = None, plates: Optional[Dict[str, str]] = None,
-          bundle_id: Optional[str] = None) -> bytes:
+          bundle_id: Optional[str] = None, threed: bool = False) -> bytes:
     theme = Theme(palette, display_font, design)
     # kk/tg/ky readers get Russian captions (shared Cyrillic, widely read); tr gets English.
     labels = LABELS.get(language) or (LABELS["ru"] if language in ("kk", "tg", "ky") else LABELS["en"])
@@ -1367,14 +1367,31 @@ def build(deck: dict, palette: Dict[str, str], language: str = "uz", display_fon
         # jasur editorial cover (designs.cover_png). Mijoz tanlagan dizayn = fayl muqovasi.
         if layout == "title" and bundle_id:
             try:
-                from . import designs
-                png = designs.cover_png(bundle_id, p["title"] or deck_title, p["subtitle"], p["agenda"], total)
+                if threed:
+                    from . import threed as _t3
+                    png = _t3.cover_png(bundle_id, p["title"] or deck_title, p["subtitle"], p["agenda"], total)
+                else:
+                    from . import designs
+                    png = designs.cover_png(bundle_id, p["title"] or deck_title, p["subtitle"], p["agenda"], total)
                 slide.shapes.add_picture(io.BytesIO(png), 0, 0, px(W), px(H))
                 if raw.get("notes"):
                     slide.notes_slide.notes_text_frame.text = str(raw["notes"])[:8000]
                 continue
             except Exception as exc:  # noqa: BLE001 — baka bo'lmasa, eski vektor muqovaga qaytadi
                 log.info("pptx bold cover %d fallback: %s", idx + 1, exc)
+        # 3D tarif: og'ir kontent slaydlari to'liq 3D sahna bo'lib pishiriladi (alohida bot/threed.py).
+        # Qo'llab-quvvatlanmaydigan layoutlar (jadval/grafik/...) uchun None qaytadi — native render.
+        if threed and bundle_id and layout not in ("title",):
+            try:
+                from . import threed as _t3
+                png = _t3.slide_png(bundle_id, layout, p, idx, total, deck_title)
+                if png:
+                    slide.shapes.add_picture(io.BytesIO(png), 0, 0, px(W), px(H))
+                    if raw.get("notes"):
+                        slide.notes_slide.notes_text_frame.text = str(raw["notes"])[:8000]
+                    continue
+            except Exception as exc:  # noqa: BLE001 — bitta slayd xatosi butun deckni to'xtatmasin
+                log.info("pptx 3D content %d fallback: %s", idx + 1, exc)
         # A background photo with the content on a panel (mirrors BackgroundLayer);
         # otherwise the textured ground goes under everything. A hero photo covers both.
         bg = next((i for i in p["images"] if i.get("background")), None)
