@@ -23,6 +23,48 @@ JOB: dict[str, dict] = {}
 # AI test yaratish holati (admin mavzu kutilmoqda): chat_id -> True
 TGEN: dict[str, bool] = {}
 
+# Deep-link orqali kelgan taklif (referral): yangi user chat_id -> taklif qilgan chat_id
+PENDING_REF: dict[str, str] = {}
+
+_BOT_USERNAME = ""
+
+
+async def _bot_username(tg: Telegram) -> str:
+    """Bot @username (referral havolasi uchun) — bir marta olinadi, keshlanadi."""
+    global _BOT_USERNAME
+    if not _BOT_USERNAME:
+        try:
+            me = await tg.get_me()
+            _BOT_USERNAME = ((me.get("result") or {}).get("username")) or ""
+        except Exception:  # noqa: BLE001
+            _BOT_USERNAME = ""
+    return _BOT_USERNAME
+
+
+def _file_id_of(res: dict) -> tuple[str, str]:
+    """Telegram javobidan file_id va turini ajratadi (document yoki photo)."""
+    r = (res or {}).get("result") or {}
+    if r.get("document"):
+        return r["document"].get("file_id", ""), "document"
+    if r.get("photo"):
+        photos = r["photo"] or []
+        if photos:
+            return photos[-1].get("file_id", ""), "photo"  # eng katta o'lcham
+    return "", "document"
+
+
+async def _record(chat_id: str, kind: str, topic: str, res: dict) -> None:
+    """Yuborilgan faylni «Mening fayllarim» uchun qisqa alohida tranzaksiyada yozib qo'yadi."""
+    file_id, ftype = _file_id_of(res)
+    if not file_id:
+        return
+    try:
+        async with dbm.Session() as db2:
+            await dbm.add_generation(db2, chat_id, kind, topic, file_id, ftype)
+            await db2.commit()
+    except Exception:  # noqa: BLE001 — tarix yozilmasa ham generatsiya buzilmaydi
+        log.warning("fayl tarixi yozilmadi: %s", chat_id)
+
 # Mijozga ko'rsatiladigan umumiy texnik xato (xom xato/kalit/URL hech qachon ko'rinmaydi).
 USER_BUSY = ("⚠️ Hurmatli mijoz, xizmatda vaqtincha texnik nosozlik yuz berdi.\n"
              "Tez orada hal qilinadi — biroz o'tib qayta urinib ko'ring. Noqulaylik uchun uzr. 🙏")
@@ -104,8 +146,22 @@ async def _on_message(tg: Telegram, db, msg: dict) -> None:
         await dbm.upsert_user(db, chat_id, frm)
         u = (await db.scalars(dbm.select(dbm.User).where(dbm.User.chat_id == chat_id))).first()
         phone = msg["contact"].get("phone_number")
+        was_registered = bool(u and u.phone)  # avval ham ro'yxatdan o'tganmi?
         if u is not None and phone:
             u.phone = phone or u.phone
+        # referral mukofoti — faqat birinchi ro'yxatdan o'tishda, bir marta
+        ref = PENDING_REF.pop(chat_id, None)
+        if ref and not was_registered and u is not None and not u.referred_by:
+            referrer = (await db.scalars(dbm.select(dbm.User).where(dbm.User.chat_id == ref))).first()
+            if referrer is not None and referrer.chat_id != chat_id:
+                u.referred_by = ref
+                u.balance = (u.balance or 0) + config.REFERRAL_WELCOME
+                referrer.balance = (referrer.balance or 0) + config.REFERRAL_BONUS
+                try:
+                    await tg.send_message(ref, f"🎉 Yangi do'st taklifingiz orqali qo'shildi! "
+                                               f"+{config.REFERRAL_BONUS} kredit. Rahmat!")
+                except Exception:  # noqa: BLE001
+                    pass
         await db.commit()
         # OsonSlayd bazasiga mirror (fire-and-forget; sozlanmagan bo'lsa no-op)
         name = " ".join(x for x in (frm.get("first_name"), frm.get("last_name")) if x).strip() or (u.name if u else "")
@@ -180,6 +236,12 @@ async def _on_message(tg: Telegram, db, msg: dict) -> None:
         if not is_private:  # guruhda menyu yo'q — faqat quiz qo'llanma
             await tg.send_message(chat_id, GROUP_HELP, reply_markup={"remove_keyboard": True})
             return
+        # deep-link taklif: /start ref<chat_id>
+        parts = text.split(maxsplit=1)
+        if len(parts) == 2:
+            m = re.match(r"ref(\d+)$", parts[1].strip())
+            if m and m.group(1) != chat_id:
+                PENDING_REF[chat_id] = m.group(1)
         u = (await db.scalars(dbm.select(dbm.User).where(dbm.User.chat_id == chat_id))).first()
         if u is None or not u.phone:
             note = ("\n\n<i>Eslatma: ro'yxatdan o'tganingizda ma'lumotlaringiz OsonSlayd xizmati bilan "
@@ -368,6 +430,8 @@ async def _run_generation(tg: Telegram, chat_id: str, raw: str) -> None:
     res = await tg.send_document(chat_id, data, f"{fname}.pptx",
                                  caption=f"✅ <b>{deck.get('title', topic)}</b>\n"
                                          f"📊 {len(deck.get('slides', []))} slayd  ·  🎨 {bundle_name} — tayyor!")
+    if res.get("ok"):
+        await _record(chat_id, "🖥️ Taqdimot", topic, res)
     if msg_id:
         if res.get("ok"):
             await tg.edit_message(chat_id, msg_id, "✅ Taqdimot tayyor! 🎉")
@@ -538,6 +602,38 @@ async def _on_callback(tg: Telegram, db, cq: dict) -> None:
             await tg.answer_callback(cq_id)
         return
 
+    if data.startswith("file:"):
+        try:
+            gen_id = int(data.split(":", 1)[1])
+        except ValueError:
+            await tg.answer_callback(cq_id)
+            return
+        g = await dbm.get_generation(db, gen_id, chat_id)
+        if g is None:
+            await tg.answer_callback(cq_id, "❌ Fayl topilmadi", alert=True)
+            return
+        await tg.answer_callback(cq_id, "📤 Yuborilmoqda…")
+        cap = f"{g.kind} — {g.topic}"
+        # file_id bilan qayta yuborish — baytlar yuklanmaydi, Telegram keshidan (arzon/tez)
+        if g.file_type == "photo":
+            await tg.call("sendPhoto", chat_id=chat_id, photo=g.file_id, caption=cap, parse_mode="HTML")
+        else:
+            await tg.call("sendDocument", chat_id=chat_id, document=g.file_id, caption=cap, parse_mode="HTML")
+        return
+
+    if data.startswith("set:lang:"):
+        code = data.split(":")[2]
+        if code in _LANGS:
+            u = (await db.scalars(dbm.select(dbm.User).where(dbm.User.chat_id == chat_id))).first()
+            if u is not None:
+                u.language = code
+                await db.commit()
+            await tg.answer_callback(cq_id, f"✅ {_LANGS[code]}")
+            await _show_settings(tg, db, chat_id)
+        else:
+            await tg.answer_callback(cq_id)
+        return
+
     if data.startswith("act:"):
         key = data.split(":", 1)[1]
         await tg.answer_callback(cq_id)
@@ -545,6 +641,55 @@ async def _on_callback(tg: Telegram, db, cq: dict) -> None:
         return
 
     await tg.answer_callback(cq_id)
+
+
+_LANGS = {"uz": "🇺🇿 O'zbek", "ru": "🇷🇺 Русский", "en": "🇬🇧 English"}
+
+
+async def _show_files(tg: Telegram, db, chat_id: str) -> None:
+    gens = await dbm.recent_generations(db, chat_id, 12)
+    if not gens:
+        await tg.send_message(chat_id, "🗂️ Hali fayl yaratmagansiz.\n"
+                                       "Menyudan biror xizmatni tanlang (Taqdimot, Krosvord, hujjat…).")
+        return
+    rows = [[{"text": f"{g.kind} · {g.topic[:22]}", "callback_data": f"file:{g.id}"}] for g in gens]
+    await tg.send_message(chat_id, f"🗂️ <b>Mening fayllarim</b> (oxirgi {len(gens)} ta)\n"
+                                   "Qayta yuklab olish uchun bosing:", reply_markup={"inline_keyboard": rows})
+
+
+async def _show_settings(tg: Telegram, db, chat_id: str) -> None:
+    u = (await db.scalars(dbm.select(dbm.User).where(dbm.User.chat_id == chat_id))).first()
+    lang = (getattr(u, "language", "uz") if u else "uz") or "uz"
+    joined = u.created_at.strftime("%Y-%m-%d") if (u and u.created_at) else "—"
+    txt = (f"⚙️ <b>Sozlamalar</b>\n\n"
+           f"👤 Ism: {u.name if u else '—'}\n"
+           f"📞 Tel: {u.phone if (u and u.phone) else '—'}\n"
+           f"🪙 Balans: {u.balance if u else 0} kredit\n"
+           f"📅 Ro'yxatdan: {joined}\n"
+           f"🌐 Til: {_LANGS.get(lang, lang)}\n\n"
+           "Generatsiya tilini tanlang:")
+    rows = [[{"text": ("✅ " if code == lang else "") + name, "callback_data": f"set:lang:{code}"}]
+            for code, name in _LANGS.items()]
+    await tg.send_message(chat_id, txt, reply_markup={"inline_keyboard": rows})
+
+
+async def _show_free(tg: Telegram, db, chat_id: str) -> None:
+    uname = await _bot_username(tg)
+    u = (await db.scalars(dbm.select(dbm.User).where(dbm.User.chat_id == chat_id))).first()
+    cnt = await dbm.referral_count(db, chat_id)
+    bal = u.balance if u else 0
+    link = f"https://t.me/{uname}?start=ref{chat_id}" if uname else "—"
+    txt = (f"🎁 <b>Bepul kredit olish</b>\n\n"
+           f"Do'stlaringizni taklif qiling — har bir ro'yxatdan o'tgan do'st uchun "
+           f"<b>{config.REFERRAL_BONUS} kredit</b> olasiz (do'stingiz ham {config.REFERRAL_WELCOME} kredit).\n\n"
+           f"👥 Takliflaringiz: <b>{cnt}</b>\n"
+           f"🪙 Balansingiz: <b>{bal}</b> kredit\n\n"
+           f"🔗 Shaxsiy havolangiz:\n<code>{link}</code>")
+    kb = None
+    if uname:
+        share = f"https://t.me/share/url?url={link}&text=Ajoyib%20AI%20bot%20%E2%80%94%20taqdimot%2C%20krosvord%2C%20insho%21"
+        kb = {"inline_keyboard": [[{"text": "📤 Do'stlarga ulashish", "url": share}]]}
+    await tg.send_message(chat_id, txt, reply_markup=kb)
 
 
 async def _on_action(tg: Telegram, db, chat_id: str, uid: str, key: str) -> None:
@@ -563,13 +708,13 @@ async def _on_action(tg: Telegram, db, chat_id: str, uid: str, key: str) -> None
         await tg.send_message(chat_id, f"💰 Balans: <b>{u.balance if u else 0}</b> kredit")
         return
     if key == "u:files":
-        await tg.send_message(chat_id, "📁 Fayllaringiz tez orada shu yerda bo'ladi.")
+        await _show_files(tg, db, chat_id)
         return
     if key == "u:settings":
-        await tg.send_message(chat_id, "⚙️ Sozlamalar tez orada.")
+        await _show_settings(tg, db, chat_id)
         return
     if key == "u:free":
-        await tg.send_message(chat_id, "🆓 Bepul kredit olish tez orada.")
+        await _show_free(tg, db, chat_id)
         return
     if key in ("tool:krosvord", "tool:infografika") or docs.is_doc(key):
         if not ai.has_any_key():
@@ -595,17 +740,20 @@ async def _run_job(tg: Telegram, chat_id: str, key: str, topic: str) -> None:
     try:
         if key == "tool:krosvord":
             puzzle, answers, clues = await krosvord.generate(topic)
-            await tg.send_photo(chat_id, puzzle, caption=f"🧩 <b>Krossvord</b> — {topic}")
+            res = await tg.send_photo(chat_id, puzzle, caption=f"🧩 <b>Krossvord</b> — {topic}")
             await tg.send_message(chat_id, clues)
             await tg.send_photo(chat_id, answers, caption="✅ Javoblar")
+            await _record(chat_id, "🧩 Krossvord", topic, res)
             await done("✅ Krossvord tayyor! 🎉")
         elif key == "tool:infografika":
             png, caption = await infografika.generate(topic)
-            await tg.send_photo(chat_id, png, caption=caption)
+            res = await tg.send_photo(chat_id, png, caption=caption)
+            await _record(chat_id, "📊 Infografika", topic, res)
             await done("✅ Infografika tayyor! 🎉")
         else:  # insho + barcha hujjat turlari
             data, fname, caption = await docs.generate(key, topic)
-            await tg.send_document(chat_id, data, fname, caption=caption)
+            res = await tg.send_document(chat_id, data, fname, caption=caption)
+            await _record(chat_id, label, topic, res)
             await done(f"✅ {label} tayyor! 🎉")
     except ai.ProviderError as e:
         log.warning("provayder xato (%s / %s): %s", key, topic, e)

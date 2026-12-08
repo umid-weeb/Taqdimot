@@ -61,6 +61,11 @@ PARTNER_SOURCE = _clean(os.getenv("PARTNER_SOURCE")) or "taqdimot"
 # OsonSlayd botiga deep-link (user to'g'ridan reachable bo'lishi uchun). Bo'lsa — taklif tugmasi.
 OSONSLAYD_BOT_URL = _clean(os.getenv("OSONSLAYD_BOT_URL"))
 
+# --- referral (bepul kredit) ---
+# Taklif qilingan do'st ro'yxatdan o'tganda: taklif qilgan va yangi foydalanuvchi oladigan kredit.
+REFERRAL_BONUS = int(_clean(os.getenv("REFERRAL_BONUS")) or "5")
+REFERRAL_WELCOME = int(_clean(os.getenv("REFERRAL_WELCOME")) or "3")
+
 
 def provider_key(name: str) -> str:
     return _clean(os.getenv(PROVIDER_ENV.get(name, ""), ""))

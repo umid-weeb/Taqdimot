@@ -35,12 +35,28 @@ class User(Base):
     phone: Mapped[str] = mapped_column(String(32), default="")
     role: Mapped[str] = mapped_column(String(32), default="student")
     balance: Mapped[int] = mapped_column(Integer, default=0)        # kreditlar
+    language: Mapped[str] = mapped_column(String(8), default="uz")   # sozlamalar: generatsiya tili
+    referred_by: Mapped[str] = mapped_column(String(32), default="")  # taklif qilgan foydalanuvchi chat_id
     is_blocked: Mapped[bool] = mapped_column(Boolean, default=False)  # bot egasi bloklagan
     is_stopped: Mapped[bool] = mapped_column(Boolean, default=False)  # foydalanuvchi botni bloklagan
     tests_passed: Mapped[int] = mapped_column(Integer, default=0)      # quiz: tugatgan testlar
     correct_answers: Mapped[int] = mapped_column(Integer, default=0)   # quiz: to'g'ri javoblar
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class Generation(Base):
+    """Foydalanuvchi yaratgan fayl/rasm — «Mening fayllarim» uchun. Faylning o'zi
+    emas, Telegram file_id saqlanadi (qayta yuborish arzon va tez)."""
+    __tablename__ = "generations"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    chat_id: Mapped[str] = mapped_column(String(32), index=True)
+    kind: Mapped[str] = mapped_column(String(64), default="")      # ko'rinadigan nom (masalan «Krosvord»)
+    topic: Mapped[str] = mapped_column(String(256), default="")
+    file_id: Mapped[str] = mapped_column(String(256), default="")
+    file_type: Mapped[str] = mapped_column(String(16), default="document")  # document | photo
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
 class Setting(Base):
@@ -73,6 +89,38 @@ Session: async_sessionmaker[AsyncSession] = async_sessionmaker(engine, expire_on
 async def init_db() -> None:
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        # Yengil migratsiya: mavjud «users» jadvaliga yangi ustunlar (create_all ularni qo'shmaydi).
+        for col, ddl in (("language", "VARCHAR(8) DEFAULT 'uz'"),
+                         ("referred_by", "VARCHAR(32) DEFAULT ''")):
+            try:
+                await conn.exec_driver_sql(f"ALTER TABLE users ADD COLUMN {col} {ddl}")
+            except Exception:  # noqa: BLE001 — ustun allaqachon bor
+                pass
+
+
+async def add_generation(db: AsyncSession, chat_id: str, kind: str, topic: str,
+                         file_id: str, file_type: str = "document") -> None:
+    if not file_id:
+        return
+    db.add(Generation(chat_id=str(chat_id), kind=kind, topic=topic[:256],
+                      file_id=file_id, file_type=file_type))
+    await db.flush()
+
+
+async def recent_generations(db: AsyncSession, chat_id: str, limit: int = 12) -> list["Generation"]:
+    rows = await db.scalars(select(Generation).where(Generation.chat_id == str(chat_id))
+                            .order_by(Generation.id.desc()).limit(limit))
+    return list(rows)
+
+
+async def get_generation(db: AsyncSession, gen_id: int, chat_id: str) -> "Generation | None":
+    g = await db.get(Generation, gen_id)
+    return g if (g is not None and g.chat_id == str(chat_id)) else None
+
+
+async def referral_count(db: AsyncSession, chat_id: str) -> int:
+    return int(await db.scalar(select(func.count()).select_from(User)
+                               .where(User.referred_by == str(chat_id))) or 0)
 
 
 async def upsert_user(db: AsyncSession, chat_id: str, frm: dict) -> User:
