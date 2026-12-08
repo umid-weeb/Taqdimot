@@ -78,6 +78,31 @@ class Telegram:
     async def get_me(self) -> dict:
         return await self.call("getMe")
 
+    async def send_document(self, chat_id: str | int, content: bytes, filename: str,
+                            caption: str = "") -> dict:
+        """Fayl (bayt) yuborish — multipart. 429 bo'lsa bir marta kutib qayta uradi."""
+        url = API.format(token=self.token, method="sendDocument")
+        for attempt in range(3):
+            try:
+                resp = await self.client.post(
+                    url,
+                    data={"chat_id": str(chat_id), "caption": caption, "parse_mode": "HTML"},
+                    files={"document": (filename, content,
+                                        "application/vnd.openxmlformats-officedocument.presentationml.presentation")},
+                )
+                data = resp.json()
+            except (httpx.HTTPError, ValueError) as exc:
+                log.warning("sendDocument xato: %s", exc)
+                await asyncio.sleep(1.5 * (attempt + 1))
+                continue
+            if data.get("ok"):
+                return data
+            if resp.status_code == 429:
+                await asyncio.sleep(float((data.get("parameters") or {}).get("retry_after", 1)) + 0.5)
+                continue
+            return data
+        return {"ok": False, "description": "sendDocument: urinishlar tugadi"}
+
     async def download_file(self, file_id: str, max_bytes: int = 2 * 1024 * 1024) -> bytes | None:
         """getFile + faylni yuklab olish. Katta bo'lsa None."""
         r = await self.call("getFile", file_id=file_id)

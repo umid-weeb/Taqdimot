@@ -3,14 +3,29 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 
-from bot import admin, config, db as dbm, menu, quiz
+from bot import admin, ai, config, db as dbm, menu, pptx_build, quiz, slides
 from bot.tg import Telegram
 
 log = logging.getLogger("buyurtma.handler")
 
 # Test yuklash holati (private): chat_id -> {"step", "file_bytes", ...}
 UPLOAD: dict[str, dict] = {}
+
+# Taqdimot generatsiyasi holati (private): chat_id -> {"key": "slides:...", "style": "..."}
+GEN: dict[str, dict] = {}
+
+# Taqdimot uslublari — AI ga qo'shimcha ko'rsatma sifatida uzatiladi.
+_SLIDE_STYLES = {
+    "slides:taqdimot": ("📊 Taqdimot (Slayd)", "Sodda, aniq, akademik slaydlar.", 8),
+    "slides:3d": ("🧊 3D taqdimot",
+                  "Zamonaviy, qatlamli, vizual kuchli slaydlar; "
+                  "stat_grid va cards layoutlaridan ko'proq foydalaning.", 9),
+    "slides:pro": ("🖼 Professional slayd",
+                   "Konsalting darajasidagi professional slaydlar; "
+                   "har slaydda bitta asosiy fikr, aniq struktura.", 10),
+}
 
 
 def contact_keyboard() -> dict:
@@ -65,8 +80,15 @@ async def _on_message(tg: Telegram, db, msg: dict) -> None:
         return
 
     # test uchun fan nomi
-    if chat_type == "private" and UPLOAD.get(chat_id, {}).get("step") == "wait_subject" and text and not text.startswith("/"):
+    if (chat_type == "private" and UPLOAD.get(chat_id, {}).get("step") == "wait_subject"
+            and text and not text.startswith("/")):
         await _on_test_subject(tg, chat_id, text)
+        return
+
+    # taqdimot mavzusi (generatsiya kutilmoqda)
+    if chat_type == "private" and chat_id in GEN and text and not text.startswith("/"):
+        await db.commit()  # generatsiya uzoq — tashqi tranzaksiyani ushlab turmaymiz
+        await _run_generation(tg, chat_id, text)
         return
 
     # buyruqlar
@@ -86,6 +108,7 @@ async def _on_message(tg: Telegram, db, msg: dict) -> None:
     elif text == "/bekor":
         admin.PENDING.pop(chat_id, None)
         UPLOAD.pop(chat_id, None)
+        GEN.pop(chat_id, None)
         await tg.send_message(chat_id, "Bekor qilindi.")
     elif text == "/mystats":
         await _mystats(tg, db, chat_id)
@@ -112,6 +135,59 @@ async def _on_message(tg: Telegram, db, msg: dict) -> None:
         await _home(tg, chat_id)
     elif chat_type == "private":
         await _home(tg, chat_id)
+
+
+def _parse_topic(raw: str, default_n: int) -> tuple[str, int]:
+    """«Mavzu, 12 slayd» -> (mavzu, 12). Son topilmasa default."""
+    n = default_n
+    m = re.search(r"(\d{1,2})\s*(?:slayd|slide|ta)?\s*$", raw.strip(), re.IGNORECASE)
+    if m and 3 <= int(m.group(1)) <= 20:
+        n = int(m.group(1))
+        raw = raw[:m.start()].rstrip(" ,،-—")
+    return raw.strip(), n
+
+
+async def _run_generation(tg: Telegram, chat_id: str, raw: str) -> None:
+    st = GEN.pop(chat_id, None) or {}
+    topic, n = _parse_topic(raw, st.get("n", 8))
+    if len(topic) < 3:
+        await tg.send_message(chat_id, "❗ Mavzu juda qisqa. Qaytadan /start bosing yoki tugmani tanlang.")
+        return
+    style = st.get("style", "")
+    status = await tg.send_message(chat_id, "⏳ Taqdimot tayyorlanmoqda…\n<i>Reja tuzilyapti…</i>")
+    msg_id = (status.get("result") or {}).get("message_id")
+
+    async def progress(text: str) -> None:
+        if msg_id:
+            await tg.edit_message(chat_id, msg_id, f"⏳ Taqdimot tayyorlanmoqda…\n<i>{text}</i>")
+
+    try:
+        deck = await slides.generate(topic, slide_count=n, language="o'zbek",
+                                     extra=style, progress=progress)
+        if progress:
+            await progress("Fayl yig'ilyapti…")
+        data = pptx_build.build(deck)
+    except ai.AIError as e:
+        if msg_id:
+            await tg.edit_message(chat_id, msg_id, f"❌ {e}")
+        else:
+            await tg.send_message(chat_id, f"❌ {e}")
+        return
+    except Exception:  # noqa: BLE001
+        log.exception("generatsiya xato: %s", topic)
+        if msg_id:
+            await tg.edit_message(chat_id, msg_id, "❌ Texnik xatolik. Birozdan keyin qayta urinib ko'ring.")
+        return
+
+    fname = re.sub(r"[^\w\s-]", "", topic)[:40].strip().replace(" ", "_") or "taqdimot"
+    res = await tg.send_document(chat_id, data, f"{fname}.pptx",
+                                 caption=f"✅ <b>{deck.get('title', topic)}</b>\n"
+                                         f"📊 {len(deck.get('slides', []))} slayd — tayyor!")
+    if msg_id:
+        if res.get("ok"):
+            await tg.edit_message(chat_id, msg_id, "✅ Taqdimot tayyor! 🎉")
+        else:
+            await tg.edit_message(chat_id, msg_id, "⚠️ Fayl yuborilmadi, qayta urinib ko'ring.")
 
 
 async def _choose_subject(tg: Telegram, chat_id: str, mode: str) -> None:
@@ -237,6 +313,17 @@ async def _on_action(tg: Telegram, db, chat_id: str, uid: str, key: str) -> None
         if not await quiz.gate(tg, db, chat_id, uid):
             return
         await _choose_subject(tg, chat_id, "solo")
+        return
+    if key in _SLIDE_STYLES:
+        label, style, n = _SLIDE_STYLES[key]
+        if not ai.has_any_key():
+            await tg.send_message(chat_id, "⚠️ AI hali ulanmagan. Admin <code>buyurtma/.env</code> ga "
+                                           "AI kaliti (masalan GEMINI_API_KEY) qo'yishi kerak.")
+            return
+        GEN[chat_id] = {"key": key, "style": style, "n": n}
+        await tg.send_message(chat_id, f"<b>{label}</b>\n\nTaqdimot <b>mavzusini</b> yozing "
+                                       "(masalan: «Raqamli iqtisodiyot»).\n\nIxtiyoriy: mavzudan keyin "
+                                       "slaydlar sonini qo'shing — «Amir Temur, 12 slayd».\n\n/bekor — bekor qilish.")
         return
     if key == "u:balance":
         u = (await db.scalars(dbm.select(dbm.User).where(dbm.User.chat_id == chat_id))).first()

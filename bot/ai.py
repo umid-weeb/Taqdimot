@@ -1,0 +1,226 @@
+"""Yengil ko'p-provayderli AI client — buyurtmachi `.env` dagi o'z kalitlarini ishlatadi.
+
+OsonSlayd `ai_client.py` + `orchestrator._json` strukturasiga mos, lekin Redis/Postgres/Celery'siz:
+  - provayder `.env` dan quriladi (DB registry yo'q);
+  - kaskad: kaliti bor provayderlar ketma-ket sinaladi;
+  - circuit breaker: 429/5xx bergan provayder xotirada 60s (yomon kalit 401/403 → 900s) sovutiladi;
+  - `complete()` matn yoki `json_mode=True` da lenient-parse qilingan JSON qaytaradi.
+
+Provayder tartibi: AI_PROVIDER_ORDER (.env) yoki standart [gemini, deepseek, openai, groq, anthropic].
+Faqat kaliti bor provayderlar faol bo'ladi.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import time
+from dataclasses import dataclass
+
+import httpx
+
+from . import config
+
+log = logging.getLogger("buyurtma.ai")
+
+TIMEOUT = float(config._clean(os.getenv("AI_TIMEOUT_SECONDS")) or 120)
+COOLDOWN = 60.0          # oddiy xatolik
+DEAD_COOLDOWN = 900.0    # yomon kalit / kredit yo'q
+_DEAD_STATUSES = {401, 402, 403}
+
+# Provayder -> (base_url, standart model, env-model-kaliti). Barchasi .env dan override qilsa bo'ladi.
+_DEFAULTS = {
+    "gemini": ("https://generativelanguage.googleapis.com/v1beta", "gemini-2.5-flash", "GEMINI_MODEL"),
+    "deepseek": ("https://api.deepseek.com", "deepseek-chat", "DEEPSEEK_MODEL"),
+    "openai": ("https://api.openai.com/v1", "gpt-4o-mini", "OPENAI_MODEL"),
+    "groq": ("https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", "GROQ_MODEL"),
+    "anthropic": ("https://api.anthropic.com/v1", "claude-3-5-sonnet-latest", "ANTHROPIC_MODEL"),
+}
+_OPENAI_COMPAT = {"deepseek", "openai", "groq"}
+
+
+class AIError(RuntimeError):
+    """Hamma provayder ishlamadi."""
+
+
+@dataclass
+class Provider:
+    name: str
+    base_url: str
+    api_key: str
+    model: str
+
+    @property
+    def kind(self) -> str:
+        if self.name == "gemini":
+            return "gemini"
+        if self.name == "anthropic":
+            return "anthropic"
+        return "openai"  # openai-mos: openai/groq/deepseek
+
+
+# xotiradagi circuit breaker: provayder nomi -> qachongacha sovutilgan (epoch)
+_cooldown: dict[str, float] = {}
+
+
+def _env(key: str, default: str = "") -> str:
+    return config._clean(os.getenv(key)) or default
+
+
+def _order() -> list[str]:
+    raw = _env("AI_PROVIDER_ORDER")
+    if raw:
+        names = [x.strip().lower() for x in raw.replace(";", ",").split(",") if x.strip()]
+        return [n for n in names if n in _DEFAULTS]
+    return ["gemini", "deepseek", "openai", "groq", "anthropic"]
+
+
+def available() -> list[Provider]:
+    """Kaliti bor va hozir sovutilmagan provayderlar (tartib bo'yicha)."""
+    now = time.time()
+    out: list[Provider] = []
+    for name in _order():
+        key = config.provider_key(name)
+        if not key:
+            continue
+        if _cooldown.get(name, 0) > now:
+            continue
+        base, model, model_env = _DEFAULTS[name]
+        out.append(Provider(name=name, base_url=base, api_key=key, model=_env(model_env, model)))
+    return out
+
+
+def has_any_key() -> bool:
+    return any(config.provider_key(n) for n in _DEFAULTS)
+
+
+def configured_names() -> list[str]:
+    """Kaliti bor provayderlar nomi (admin panel ko'rsatuvi uchun)."""
+    return [n for n in _order() if config.provider_key(n)]
+
+
+# --------------------------- lenient JSON (orchestrator._json dan) ---------------------------
+_FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE | re.MULTILINE)
+
+
+def extract_json(text: str):
+    """Kod-fence va ortiqcha vergullarni tozalab JSON parse qiladi; bo'lmasa xato."""
+    s = (text or "").strip()
+    s = _FENCE.sub("", s).strip()
+    # birinchi { yoki [ dan oxirgi } yoki ] gacha kesib olish
+    start = min((i for i in (s.find("{"), s.find("[")) if i >= 0), default=-1)
+    if start > 0:
+        s = s[start:]
+    for end_ch in ("}", "]"):
+        idx = s.rfind(end_ch)
+        if idx >= 0:
+            s = s[: idx + 1]
+            break
+    try:
+        return json.loads(s)
+    except json.JSONDecodeError:
+        repaired = re.sub(r",(\s*[}\]])", r"\1", s)  # trailing comma
+        return json.loads(repaired)
+
+
+# --------------------------- provayder dispatch ---------------------------
+async def _call_gemini(client: httpx.AsyncClient, p: Provider, system: str, user: str,
+                       json_mode: bool, temperature: float, max_tokens: int) -> str:
+    url = f"{p.base_url}/models/{p.model}:generateContent?key={p.api_key}"
+    body: dict = {
+        "contents": [{"role": "user", "parts": [{"text": user}]}],
+        "generationConfig": {"temperature": temperature, "maxOutputTokens": max_tokens},
+        "safetySettings": [
+            {"category": c, "threshold": "BLOCK_ONLY_HIGH"}
+            for c in ("HARM_CATEGORY_HARASSMENT", "HARM_CATEGORY_HATE_SPEECH",
+                      "HARM_CATEGORY_SEXUALLY_EXPLICIT", "HARM_CATEGORY_DANGEROUS_CONTENT")
+        ],
+    }
+    if system:
+        body["systemInstruction"] = {"parts": [{"text": system}]}
+    if json_mode:
+        body["generationConfig"]["responseMimeType"] = "application/json"
+    r = await client.post(url, json=body)
+    r.raise_for_status()
+    data = r.json()
+    cands = data.get("candidates") or []
+    if not cands:
+        raise AIError("gemini: javob bo'sh")
+    parts = cands[0].get("content", {}).get("parts", [])
+    return "".join(part.get("text", "") for part in parts)
+
+
+async def _call_openai(client: httpx.AsyncClient, p: Provider, system: str, user: str,
+                       json_mode: bool, temperature: float, max_tokens: int) -> str:
+    url = f"{p.base_url}/chat/completions"
+    messages = []
+    if system:
+        messages.append({"role": "system", "content": system})
+    messages.append({"role": "user", "content": user})
+    body: dict = {"model": p.model, "messages": messages,
+                  "temperature": temperature, "max_tokens": max_tokens}
+    if json_mode:
+        body["response_format"] = {"type": "json_object"}
+    r = await client.post(url, json=body, headers={"Authorization": f"Bearer {p.api_key}"})
+    r.raise_for_status()
+    data = r.json()
+    return data["choices"][0]["message"]["content"] or ""
+
+
+async def _call_anthropic(client: httpx.AsyncClient, p: Provider, system: str, user: str,
+                          json_mode: bool, temperature: float, max_tokens: int) -> str:
+    url = f"{p.base_url}/messages"
+    sys_text = system or ""
+    if json_mode:
+        sys_text = (sys_text + "\n\nFaqat haqiqiy JSON qaytaring, boshqa matnsiz.").strip()
+    body = {"model": p.model, "max_tokens": max_tokens, "temperature": temperature,
+            "messages": [{"role": "user", "content": user}]}
+    if sys_text:
+        body["system"] = sys_text
+    r = await client.post(url, json=body, headers={
+        "x-api-key": p.api_key, "anthropic-version": "2023-06-01"})
+    r.raise_for_status()
+    data = r.json()
+    blocks = data.get("content") or []
+    return "".join(b.get("text", "") for b in blocks if b.get("type") == "text")
+
+
+_DISPATCH = {"gemini": _call_gemini, "openai": _call_openai, "anthropic": _call_anthropic}
+
+
+# --------------------------- ommaviy API ---------------------------
+async def complete(system: str, user: str, *, json_mode: bool = False,
+                   temperature: float = 0.7, max_tokens: int = 4096):
+    """Kaskad bo'yicha AI'ga so'rov. json_mode=True → parse qilingan obyekt, aks holda matn.
+
+    Barcha provayderlar ishlamasa AIError.
+    """
+    provs = available()
+    if not provs:
+        if not has_any_key():
+            raise AIError("Hech qanday AI kalit sozlanmagan. buyurtma/.env ga GEMINI_API_KEY "
+                          "(yoki boshqa provayder kaliti) qo'ying.")
+        raise AIError("Barcha AI provayderlar vaqtincha sovutilgan, biroz keyin urinib ko'ring.")
+
+    last_err: Exception | None = None
+    async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+        for p in provs:
+            fn = _DISPATCH[p.kind]
+            try:
+                text = await fn(client, p, system, user, json_mode, temperature, max_tokens)
+                if not (text or "").strip():
+                    raise AIError(f"{p.name}: bo'sh javob")
+                log.info("AI ok: %s (%s)", p.name, p.model)
+                return extract_json(text) if json_mode else text
+            except httpx.HTTPStatusError as e:
+                code = e.response.status_code
+                cd = DEAD_COOLDOWN if code in _DEAD_STATUSES else COOLDOWN
+                _cooldown[p.name] = time.time() + cd
+                last_err = e
+                log.warning("AI %s HTTP %s — %gs sovutildi", p.name, code, cd)
+            except Exception as e:  # noqa: BLE001
+                _cooldown[p.name] = time.time() + COOLDOWN
+                last_err = e
+                log.warning("AI %s xato: %s", p.name, e)
+    raise AIError(f"Barcha provayderlar ishlamadi: {last_err}")
