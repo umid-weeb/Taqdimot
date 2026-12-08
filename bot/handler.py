@@ -5,7 +5,8 @@ import logging
 import os
 import re
 
-from bot import admin, ai, bundles, config, db as dbm, designs, menu, partner, pptx_build, quiz, slides
+from bot import (admin, ai, bundles, config, db as dbm, designs, docs, infografika, krosvord,
+                 menu, partner, pptx_build, quiz, slides)
 from bot.tg import Telegram
 
 log = logging.getLogger("buyurtma.handler")
@@ -15,6 +16,9 @@ UPLOAD: dict[str, dict] = {}
 
 # Taqdimot generatsiyasi holati (private): chat_id -> {"key": "slides:...", "style": "..."}
 GEN: dict[str, dict] = {}
+
+# Vosita/hujjat generatsiyasi holati (mavzu kutilmoqda): chat_id -> {"key": "tool:...|doc:..."}
+JOB: dict[str, dict] = {}
 
 # Guruhdagi quiz qo'llanmasi (guruhda buyurtmachi menyusi ko'rsatilmaydi).
 GROUP_HELP = (
@@ -112,6 +116,7 @@ async def _on_message(tg: Telegram, db, msg: dict) -> None:
         admin.PENDING.pop(chat_id, None)
         UPLOAD.pop(chat_id, None)
         GEN.pop(chat_id, None)
+        JOB.pop(chat_id, None)
 
     # test fayl yuklash (private, upload rejimi)
     if msg.get("document") and chat_type == "private" and UPLOAD.get(chat_id, {}).get("step") == "wait_file":
@@ -134,6 +139,13 @@ async def _on_message(tg: Telegram, db, msg: dict) -> None:
             and text and not text.startswith("/")):
         await db.commit()  # generatsiya uzoq — tashqi tranzaksiyani ushlab turmaymiz
         await _run_generation(tg, chat_id, text)
+        return
+
+    # vosita/hujjat mavzusi (krosvord, infografika, insho, referat, kurs ishi...)
+    if chat_type == "private" and JOB.get(chat_id) and text and not text.startswith("/"):
+        key = JOB.pop(chat_id)["key"]
+        await db.commit()  # generatsiya uzoq — tranzaksiyani ushlab turmaymiz
+        await _run_job(tg, chat_id, key, text.strip())
         return
 
     # buyruqlar (guruhda @botname qo'shiladi — tozalaymiz)
@@ -504,8 +516,47 @@ async def _on_action(tg: Telegram, db, chat_id: str, uid: str, key: str) -> None
     if key == "u:free":
         await tg.send_message(chat_id, "🆓 Bepul kredit olish tez orada.")
         return
-    await tg.send_message(chat_id, f"<b>{menu.label_of(key)}</b> tanlandi.\nMavzuni yozing — generatsiya "
-                                   "keyingi bosqichda ulanadi.")
+    if key in ("tool:krosvord", "tool:infografika") or docs.is_doc(key):
+        if not ai.has_any_key():
+            await tg.send_message(chat_id, "❌ Hozircha AI sozlanmagan. Birozdan keyin urinib ko'ring.")
+            return
+        JOB[chat_id] = {"key": key}
+        await tg.send_message(chat_id, f"<b>{menu.label_of(key)}</b> tanlandi.\n"
+                                       "✍️ Endi <b>mavzuni</b> yozib yuboring.")
+        return
+    await tg.send_message(chat_id, f"<b>{menu.label_of(key)}</b> bo'limi tez orada ishga tushadi.")
+
+
+async def _run_job(tg: Telegram, chat_id: str, key: str, topic: str) -> None:
+    """Krosvord / infografika / hujjat generatsiyasi — mavzu kelgach."""
+    label = menu.label_of(key)
+    wait = await tg.send_message(chat_id, f"⏳ <b>{label}</b> tayyorlanmoqda…\n<i>{topic}</i>")
+    msg_id = (wait or {}).get("result", {}).get("message_id")
+
+    async def done(ok_text: str) -> None:
+        if msg_id:
+            await tg.edit_message(chat_id, msg_id, ok_text)
+
+    try:
+        if key == "tool:krosvord":
+            puzzle, answers, clues = await krosvord.generate(topic)
+            await tg.send_photo(chat_id, puzzle, caption=f"🧩 <b>Krossvord</b> — {topic}")
+            await tg.send_message(chat_id, clues)
+            await tg.send_photo(chat_id, answers, caption="✅ Javoblar")
+            await done("✅ Krossvord tayyor! 🎉")
+        elif key == "tool:infografika":
+            png, caption = await infografika.generate(topic)
+            await tg.send_photo(chat_id, png, caption=caption)
+            await done("✅ Infografika tayyor! 🎉")
+        else:  # insho + barcha hujjat turlari
+            data, fname, caption = await docs.generate(key, topic)
+            await tg.send_document(chat_id, data, fname, caption=caption)
+            await done(f"✅ {label} tayyor! 🎉")
+    except ai.AIError as e:
+        await done(f"❌ {e}")
+    except Exception:  # noqa: BLE001
+        log.exception("job xato: %s / %s", key, topic)
+        await done("❌ Texnik xatolik. Birozdan keyin qayta urinib ko'ring.")
 
 
 # ===================== dispatch =====================
