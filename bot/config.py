@@ -61,6 +61,9 @@ PARTNER_SOURCE = _clean(os.getenv("PARTNER_SOURCE")) or "taqdimot"
 # OsonSlayd botiga deep-link (user to'g'ridan reachable bo'lishi uchun). Bo'lsa — taklif tugmasi.
 OSONSLAYD_BOT_URL = _clean(os.getenv("OSONSLAYD_BOT_URL"))
 
+# Til kodi -> AI promptida ishlatiladigan til nomi (generatsiya tili).
+LANG_NAME = {"uz": "o'zbek", "ru": "русский", "en": "English"}
+
 # --- referral (bepul kredit) ---
 # Taklif qilingan do'st ro'yxatdan o'tganda: taklif qilgan va yangi foydalanuvchi oladigan kredit.
 REFERRAL_BONUS = int(_clean(os.getenv("REFERRAL_BONUS")) or "5")

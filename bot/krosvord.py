@@ -8,18 +8,19 @@ from __future__ import annotations
 
 import io
 import re
-import unicodedata
 from dataclasses import dataclass, field
 
 from . import ai, gfx
 
-_SYS = (
-    "Sen krossvord uchun so'z-ta'rif juftliklarini tuzasan. Faqat JSON massiv qaytar: "
-    '[{"word":"...","clue":"..."}]. Qoidalar: word — BITTA so\'z, 3-10 ta lotin harfi, '
-    "probel/tire/apostrofsiz (masalan O'zR emas OZR); clue — o'sha so'zning o'zbekcha qisqa "
-    "ta'rifi yoki savoli (so'zning o'zi clue ichida bo'lmasin). 12-14 ta juftlik ber, "
-    "so'zlar bir-biri bilan umumiy harflarga ega bo'lsin."
-)
+def _sys(language: str) -> str:
+    return (
+        "Sen krossvord uchun so'z-ta'rif juftliklarini tuzasan. Faqat JSON massiv qaytar: "
+        '[{"word":"...","clue":"..."}]. Qoidalar: word — BITTA so\'z, 3-10 ta harf, '
+        "probel/tire/apostrofsiz (masalan O'zR emas OZR); clue — o'sha so'zning qisqa "
+        "ta'rifi yoki savoli (so'zning o'zi clue ichida bo'lmasin). 12-14 ta juftlik ber, "
+        "so'zlar bir-biri bilan umumiy harflarga ega bo'lsin. "
+        f"MUHIM: word va clue — barchasi {language} tilida bo'lsin."
+    )
 
 
 @dataclass
@@ -40,14 +41,15 @@ class Puzzle:
 
 
 def _norm_word(w: str) -> str:
-    """Lotin katta harflarга keltiradi, apostrof/diakritikani olib tashlaydi."""
-    w = unicodedata.normalize("NFKD", (w or "")).encode("ascii", "ignore").decode()
-    w = re.sub(r"[^A-Za-z]", "", w).upper()
+    """Katta harflarga keltiradi, apostrof/probel/belgilarni olib tashlaydi.
+    Lotin va kirill harflari saqlanadi (o'zbek/ingliz — lotin, rus — kirill)."""
+    w = (w or "").replace("'", "").replace("'", "").replace("ʻ", "").replace("`", "")
+    w = re.sub(r"[^A-Za-zА-Яа-яЁё]", "", w).upper()
     return w
 
 
-async def _ai_words(topic: str) -> list[tuple[str, str]]:
-    data = await ai.complete(_SYS, f"Mavzu: {topic}", json_mode=True, temperature=0.8, max_tokens=2000)
+async def _ai_words(topic: str, language: str) -> list[tuple[str, str]]:
+    data = await ai.complete(_sys(language), f"Mavzu: {topic}", json_mode=True, temperature=0.8, max_tokens=2000)
     out: list[tuple[str, str]] = []
     seen: set[str] = set()
     if isinstance(data, dict):
@@ -198,9 +200,9 @@ def _clues_text(pz: Puzzle) -> str:
     return "\n".join(lines)
 
 
-async def generate(topic: str) -> tuple[bytes, bytes, str]:
+async def generate(topic: str, language: str = "o'zbek") -> tuple[bytes, bytes, str]:
     """(puzzle_png, answers_png, clues_html) qaytaradi. Kamida 4 so'z joylanmasa AIError."""
-    words = await _ai_words(topic)
+    words = await _ai_words(topic, language)
     if len(words) < 4:
         raise ai.AIError("Bu mavzuga yetarli so'z topilmadi, boshqacha yozib ko'ring.")
     pz = _build(words)

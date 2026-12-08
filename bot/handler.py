@@ -53,6 +53,16 @@ def _file_id_of(res: dict) -> tuple[str, str]:
     return "", "document"
 
 
+async def _user_lang(chat_id: str) -> str:
+    """Foydalanuvchining tanlagan generatsiya tili (kod: uz/ru/en), standart uz."""
+    try:
+        async with dbm.Session() as db:
+            u = (await db.scalars(dbm.select(dbm.User).where(dbm.User.chat_id == chat_id))).first()
+            return (getattr(u, "language", "uz") or "uz") if u else "uz"
+    except Exception:  # noqa: BLE001
+        return "uz"
+
+
 async def _record(chat_id: str, kind: str, topic: str, res: dict) -> None:
     """Yuborilgan faylni «Mening fayllarim» uchun qisqa alohida tranzaksiyada yozib qo'yadi."""
     file_id, ftype = _file_id_of(res)
@@ -399,7 +409,8 @@ async def _run_generation(tg: Telegram, chat_id: str, raw: str) -> None:
             await tg.edit_message(chat_id, msg_id, f"⏳ Taqdimot tayyorlanmoqda…\n<i>{text}</i>")
 
     try:
-        deck = await slides.generate(topic, slide_count=n, language="o'zbek",
+        lang = await _user_lang(chat_id)
+        deck = await slides.generate(topic, slide_count=n, language=config.LANG_NAME.get(lang, "o'zbek"),
                                      extra=style, progress=progress)
         if progress:
             await progress("Fayl yig'ilyapti…")
@@ -737,21 +748,23 @@ async def _run_job(tg: Telegram, chat_id: str, key: str, topic: str) -> None:
         if msg_id:
             await tg.edit_message(chat_id, msg_id, ok_text)
 
+    lang = await _user_lang(chat_id)
+    lname = config.LANG_NAME.get(lang, "o'zbek")
     try:
         if key == "tool:krosvord":
-            puzzle, answers, clues = await krosvord.generate(topic)
+            puzzle, answers, clues = await krosvord.generate(topic, lname)
             res = await tg.send_photo(chat_id, puzzle, caption=f"🧩 <b>Krossvord</b> — {topic}")
             await tg.send_message(chat_id, clues)
             await tg.send_photo(chat_id, answers, caption="✅ Javoblar")
             await _record(chat_id, "🧩 Krossvord", topic, res)
             await done("✅ Krossvord tayyor! 🎉")
         elif key == "tool:infografika":
-            png, caption = await infografika.generate(topic)
+            png, caption = await infografika.generate(topic, lname)
             res = await tg.send_photo(chat_id, png, caption=caption)
             await _record(chat_id, "📊 Infografika", topic, res)
             await done("✅ Infografika tayyor! 🎉")
         else:  # insho + barcha hujjat turlari
-            data, fname, caption = await docs.generate(key, topic)
+            data, fname, caption = await docs.generate(key, topic, lang)
             res = await tg.send_document(chat_id, data, fname, caption=caption)
             await _record(chat_id, label, topic, res)
             await done(f"✅ {label} tayyor! 🎉")
@@ -768,12 +781,14 @@ async def _run_job(tg: Telegram, chat_id: str, key: str, topic: str) -> None:
         await _notify_admins(tg, f"Texnik xato ({label} · «{topic}»): {type(e).__name__}: {e}")
 
 
-_TEST_SYS = (
-    "Sen o'zbek tilida test (viktorina) savollari tuzasan. Faqat JSON massiv qaytar: "
-    '[{"q":"savol matni","correct":"to\'g\'ri javob","wrong":["xato1","xato2","xato3"]}]. '
-    "Qoidalar: 10 ta savol (so'ralsa boshqacha son); har birida aniq bitta to'g'ri javob va "
-    "3 ta ishonarli noto'g'ri variant; variantlar qisqa; savollar mavzuni qamrab olsin, takrorlanmasin."
-)
+def _test_sys(language: str) -> str:
+    return (
+        "Sen test (viktorina) savollari tuzasan. Faqat JSON massiv qaytar: "
+        '[{"q":"savol matni","correct":"to\'g\'ri javob","wrong":["xato1","xato2","xato3"]}]. '
+        "Qoidalar: 10 ta savol (so'ralsa boshqacha son); har birida aniq bitta to'g'ri javob va "
+        "3 ta ishonarli noto'g'ri variant; variantlar qisqa; savollar mavzuni qamrab olsin, takrorlanmasin. "
+        f"MUHIM: barcha savol va variantlar {language} tilida bo'lsin."
+    )
 
 
 def _parse_test_topic(raw: str) -> tuple[str, int]:
@@ -801,8 +816,10 @@ async def _run_test_gen(tg: Telegram, chat_id: str, raw: str) -> None:
         else:
             await tg.send_message(chat_id, t)
 
+    lang = await _user_lang(chat_id)
     try:
-        data = await ai.complete(_TEST_SYS, f"Mavzu: {topic}. {n} ta savol.", json_mode=True,
+        data = await ai.complete(_test_sys(config.LANG_NAME.get(lang, "o'zbek")),
+                                 f"Mavzu: {topic}. {n} ta savol.", json_mode=True,
                                  temperature=0.7, max_tokens=4096)
         if isinstance(data, dict):
             data = data.get("items") or next((v for v in data.values() if isinstance(v, list)), [])

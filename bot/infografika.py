@@ -10,17 +10,19 @@ import io
 
 from . import ai, bundles, gfx
 
-_SYS = (
-    "Sen infografika uchun ma'lumot tayyorlaysan. Faqat JSON qaytar: "
-    '{"title":"...","subtitle":"...","stats":[{"value":"72%","label":"..."}],'
-    '"facts":[{"heading":"...","text":"..."}]}. Qoidalar: title qisqa (3-5 so\'z); '
-    "subtitle bitta jumla; stats — 3 yoki 4 ta, value qisqa raqam/foiz, label 2-4 so'z; "
-    "facts — 4-6 ta, heading 2-4 so'z, text bitta aniq jumla. Hammasi o'zbek tilida, mavzuga oid aniq faktlar."
-)
+def _sys(language: str) -> str:
+    return (
+        "Sen infografika uchun ma'lumot tayyorlaysan. Faqat JSON qaytar: "
+        '{"title":"...","subtitle":"...","stats":[{"value":"72%","label":"..."}],'
+        '"facts":[{"heading":"...","text":"..."}]}. Qoidalar: title qisqa (3-5 so\'z); '
+        "subtitle bitta jumla; stats — 3 yoki 4 ta, value qisqa raqam/foiz, label 2-4 so'z; "
+        "facts — 4-6 ta, heading 2-4 so'z, text bitta aniq jumla. Mavzuga oid aniq faktlar. "
+        f"MUHIM: barcha matn (title, subtitle, label, heading, text) {language} tilida bo'lsin."
+    )
 
 
-async def _data(topic: str) -> dict:
-    d = await ai.complete(_SYS, f"Mavzu: {topic}", json_mode=True, temperature=0.6, max_tokens=1600)
+async def _data(topic: str, language: str) -> dict:
+    d = await ai.complete(_sys(language), f"Mavzu: {topic}", json_mode=True, temperature=0.6, max_tokens=1600)
     if not isinstance(d, dict):
         raise ai.AIError("Infografika ma'lumoti noto'g'ri formatda.")
     d.setdefault("title", topic)
@@ -111,8 +113,8 @@ def _render(d: dict, topic: str) -> bytes:
     return buf.getvalue()
 
 
-async def generate(topic: str) -> tuple[bytes, str]:
+async def generate(topic: str, language: str = "o'zbek") -> tuple[bytes, str]:
     """(png, caption_html) qaytaradi."""
-    d = await _data(topic)
+    d = await _data(topic, language)
     caption = f"📊 <b>{d.get('title', topic)}</b>\nMavzu: {topic}"
     return _render(d, topic), caption
