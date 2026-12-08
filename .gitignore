@@ -1,0 +1,7 @@
+# Buyurtma bot — never commit real secrets
+.env
+*.db
+storage/
+__pycache__/
+data/
+tests/

@@ -1,0 +1,16 @@
+# Buyurtma bot — OsonSlayd bilan BITTA serverda, lekin ALOHIDA compose loyihasi.
+# Ishga tushirish:  cd buyurtma && docker compose up -d --build
+# OsonSlayd'ga tegmaydi (boshqa project nomi, boshqa tarmoq, boshqa baza).
+name: buyurtma
+
+services:
+  bot:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      # SQLite fayli va fayllar saqlanib qolishi uchun (Postgresga o'tganda olib tashlanadi).
+      - ./data:/app/data
+    # Standart DATABASE_URL buyurtma.db ni /app ichida yaratadi; doimiylik uchun
+    # .env da DATABASE_URL=sqlite+aiosqlite:////app/data/buyurtma.db qo'ying,
+    # yoki Postgres ulang.

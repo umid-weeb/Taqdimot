@@ -1,0 +1,130 @@
+"""Buyurtma botning o'z bazasi — OsonSlayd bazasidan butunlay alohida.
+
+Hozir SQLite (standart), keyin DATABASE_URL orqali Postgres. Jadvallar app ishga
+tushganda yaratiladi (kichik model — alembic hozircha shart emas; Postgresga
+o'tganda qo'shamiz).
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+from sqlalchemy import Boolean, DateTime, Integer, String, Text, func, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+from bot import config
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class User(Base):
+    """Bir Telegram foydalanuvchisi."""
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    chat_id: Mapped[str] = mapped_column(String(32), unique=True, index=True)
+    tg_user_id: Mapped[str] = mapped_column(String(32), default="")
+    name: Mapped[str] = mapped_column(String(256), default="")
+    username: Mapped[str] = mapped_column(String(128), default="")
+    phone: Mapped[str] = mapped_column(String(32), default="")
+    role: Mapped[str] = mapped_column(String(32), default="student")
+    balance: Mapped[int] = mapped_column(Integer, default=0)        # kreditlar
+    is_blocked: Mapped[bool] = mapped_column(Boolean, default=False)  # bot egasi bloklagan
+    is_stopped: Mapped[bool] = mapped_column(Boolean, default=False)  # foydalanuvchi botni bloklagan
+    tests_passed: Mapped[int] = mapped_column(Integer, default=0)      # quiz: tugatgan testlar
+    correct_answers: Mapped[int] = mapped_column(Integer, default=0)   # quiz: to'g'ri javoblar
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class Setting(Base):
+    """key→value sozlamalar: AI provayder holati va h.k."""
+    __tablename__ = "settings"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str] = mapped_column(Text, default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+
+class Broadcast(Base):
+    """Yuborilgan reklama/e'lon tarixi."""
+    __tablename__ = "broadcasts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    by_chat_id: Mapped[str] = mapped_column(String(32), default="")
+    text: Mapped[str] = mapped_column(Text, default="")
+    total: Mapped[int] = mapped_column(Integer, default=0)
+    sent: Mapped[int] = mapped_column(Integer, default=0)
+    failed: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    finished_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+engine = create_async_engine(config.DATABASE_URL, pool_pre_ping=True)
+Session: async_sessionmaker[AsyncSession] = async_sessionmaker(engine, expire_on_commit=False)
+
+
+async def init_db() -> None:
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+
+async def upsert_user(db: AsyncSession, chat_id: str, frm: dict) -> User:
+    """/start yoki har qanday xabarda foydalanuvchini yozib/yangilab qo'yadi."""
+    u = (await db.scalars(select(User).where(User.chat_id == str(chat_id)))).first()
+    name = " ".join(x for x in (frm.get("first_name"), frm.get("last_name")) if x).strip()
+    if u is None:
+        u = User(chat_id=str(chat_id), tg_user_id=str(frm.get("id") or ""), name=name,
+                 username=frm.get("username") or "")
+        db.add(u)
+    else:
+        u.name = name or u.name
+        u.username = frm.get("username") or u.username
+        u.last_seen = _now()
+        u.is_stopped = False
+    await db.flush()
+    return u
+
+
+async def get_setting(db: AsyncSession, key: str, default: str = "") -> str:
+    row = await db.get(Setting, key)
+    return row.value if row is not None else default
+
+
+async def set_setting(db: AsyncSession, key: str, value: str) -> None:
+    row = await db.get(Setting, key)
+    if row is None:
+        db.add(Setting(key=key, value=value))
+    else:
+        row.value = value
+
+
+async def counts(db: AsyncSession) -> dict:
+    total = (await db.scalar(select(func.count()).select_from(User))) or 0
+    blocked = (await db.scalar(select(func.count()).select_from(User).where(User.is_blocked.is_(True)))) or 0
+    stopped = (await db.scalar(select(func.count()).select_from(User).where(User.is_stopped.is_(True)))) or 0
+    return {"total": total, "blocked": blocked, "stopped": stopped, "active": total - blocked - stopped}
+
+
+async def user_by_query(db: AsyncSession, query: str) -> "User | None":
+    """Admin qidiruvi: ID, @username yoki ism bo'yicha."""
+    q = query.strip().lstrip("@").lower()
+    rows = (await db.scalars(select(User))).all()
+    for u in rows:
+        if u.chat_id == q or u.tg_user_id == q or (u.username or "").lower() == q or (u.name or "").lower() == q:
+            return u
+    return None
+
+
+async def bump_stats(db: AsyncSession, chat_id: str, *, correct: int = 0, finished: int = 0) -> None:
+    u = (await db.scalars(select(User).where(User.chat_id == str(chat_id)))).first()
+    if u is None:
+        return
+    u.correct_answers += correct
+    u.tests_passed += finished

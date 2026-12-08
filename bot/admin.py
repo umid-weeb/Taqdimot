@@ -1,0 +1,248 @@
+"""Bot ichidagi admin (faqat egasi) — sayt yo'q.
+
+Buyurtmachi so'ragan hamma narsa bitta joyda:
+  • AI provayderlarni yoqish/o'chirish,
+  • barcha foydalanuvchilar + qidirish + necha kishi bloklangan/to'xtatgan,
+  • testlarni boshqarish,
+  • majburiy obuna (kanallar) sozlamalari,
+  • reklama (broadcast) yuborish.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+from datetime import datetime, timezone
+
+from sqlalchemy import select
+
+from bot import config, db as dbm, quiz
+from bot.tg import Telegram
+
+log = logging.getLogger("buyurtma.admin")
+
+# Egasining kutilayotgan kiritishi: chat_id -> rejim ("broadcast" | "search" | "channel").
+PENDING: dict[str, str] = {}
+
+
+def panel_keyboard() -> dict:
+    return {"inline_keyboard": [
+        [{"text": "🤖 AI provayderlar", "callback_data": "adm:prov"}],
+        [{"text": "👥 Foydalanuvchilar", "callback_data": "adm:users"}],
+        [{"text": "🔍 Foydalanuvchi qidirish", "callback_data": "adm:search"}],
+        [{"text": "📂 Testlarni boshqarish", "callback_data": "adm:tests"}],
+        [{"text": "📢 Majburiy obuna", "callback_data": "adm:sub"}],
+        [{"text": "📣 Reklama yuborish", "callback_data": "adm:bc"}],
+    ]}
+
+
+async def panel(tg: Telegram, chat_id: str, db=None) -> None:
+    summary = ""
+    if db is not None:
+        c = await dbm.counts(db)
+        enabled, channels = await quiz.sub_config(db)
+        summary = (f"\n👥 {c['total']} · faol {c['active']} · bloklangan {c['blocked']} · to'xtatgan {c['stopped']}"
+                   f"\n📂 testlar: {len(quiz.list_test_files())} · 📢 obuna: {'🟢' if enabled else '🔴'} "
+                   f"({len(channels)} kanal)")
+    await tg.send_message(chat_id, f"🛠 <b>{config.BRAND} — boshqaruv</b>\nBot: <code>{config.masked_token()}</code>{summary}",
+                          reply_markup=panel_keyboard())
+
+
+def _back(cb: str = "adm:home") -> dict:
+    return {"inline_keyboard": [[{"text": "⬅️ Orqaga", "callback_data": cb}]]}
+
+
+# ----------------------------------------------------------------- AI provayderlar
+async def _providers_view(db) -> tuple[str, dict]:
+    rows, lines = [], ["🤖 <b>AI provayderlar</b>", "Kalit .env da bo'lsa yoqish mumkin."]
+    for name in config.PROVIDER_ENV:
+        has_key = bool(config.provider_key(name))
+        on = (await dbm.get_setting(db, f"provider:{name}", "off")) == "on" and has_key
+        state = "🟢 yoqilgan" if on else ("⚪️ o'chiq" if has_key else "🔒 kalit yo'q")
+        lines.append(f"• <b>{name}</b> — {state}")
+        if has_key:
+            rows.append([{"text": f"{'🔴 O‘chirish' if on else '🟢 Yoqish'}: {name}",
+                          "callback_data": f"adm:prov:{'off' if on else 'on'}:{name}"}])
+    rows.append([{"text": "⬅️ Orqaga", "callback_data": "adm:home"}])
+    return "\n".join(lines), {"inline_keyboard": rows}
+
+
+# ----------------------------------------------------------------- foydalanuvchilar
+async def _users_view(db) -> str:
+    c = await dbm.counts(db)
+    recent = (await db.scalars(select(dbm.User).order_by(dbm.User.created_at.desc()).limit(20))).all()
+    lines = ["👥 <b>Foydalanuvchilar</b>",
+             f"Jami: <b>{c['total']}</b> · faol: <b>{c['active']}</b> · "
+             f"bloklangan: {c['blocked']} · botni to'xtatgan: {c['stopped']}", "", "<b>So'nggi 20 ta:</b>"]
+    for u in recent:
+        uname = f"@{u.username}" if u.username else "—"
+        lines.append(f"• {u.name or 'Ism yo‘q'} ({uname}) · <code>{u.chat_id}</code> · "
+                     f"test {u.tests_passed} · to‘g‘ri {u.correct_answers}")
+    return "\n".join(lines)
+
+
+async def user_card(db, u: dbm.User) -> str:
+    uname = f"@{u.username}" if u.username else "—"
+    return (f"👤 <b>Foydalanuvchi</b>\n🆔 <code>{u.chat_id}</code>\n👤 {u.name or '—'}\n🔗 {uname}\n"
+            f"📞 {u.phone or 'kiritilmagan'}\n📝 testlar: {u.tests_passed} · ✅ to‘g‘ri: {u.correct_answers}\n"
+            f"holat: {'🚫 bloklangan' if u.is_blocked else ('⏸ botni to‘xtatgan' if u.is_stopped else '🟢 faol')}")
+
+
+# ----------------------------------------------------------------- testlar
+def _tests_view() -> tuple[str, dict]:
+    files = quiz.list_test_files()
+    if not files:
+        return "📂 Hozircha testlar yo'q. /test_qoshish orqali qo'shing.", _back()
+    rows = [[{"text": f"🗑 {f}", "callback_data": f"adm:tdel:{f}"}] for f in files[:40]]
+    rows.append([{"text": "⬅️ Orqaga", "callback_data": "adm:home"}])
+    return f"📂 <b>Testlar ({len(files)})</b>\nO'chirish uchun bosing:", {"inline_keyboard": rows}
+
+
+# ----------------------------------------------------------------- majburiy obuna
+async def _sub_view(db) -> tuple[str, dict]:
+    enabled, channels = await quiz.sub_config(db)
+    rows = [[{"text": "🔴 O'chirish" if enabled else "🟢 Yoqish", "callback_data": "adm:sub:toggle"}],
+            [{"text": "➕ Kanal qo'shish", "callback_data": "adm:sub:add"}]]
+    for idx, ch in enumerate(channels):
+        rows.append([{"text": f"🗑 {ch['id']}", "callback_data": f"adm:sub:del:{idx}"}])
+    rows.append([{"text": "⬅️ Orqaga", "callback_data": "adm:home"}])
+    chans = "\n".join(f"• {c['id']} ({c['url']})" for c in channels) or "Kanal yo'q."
+    return f"📢 <b>Majburiy obuna</b>\nHolati: {'🟢 yoqilgan' if enabled else '🔴 o‘chiq'}\n\n{chans}", {"inline_keyboard": rows}
+
+
+# ----------------------------------------------------------------- reklama
+async def start_broadcast(tg: Telegram, chat_id: str) -> None:
+    PENDING[str(chat_id)] = "broadcast"
+    await tg.send_message(chat_id, "📣 Reklama matnini yuboring (HTML mumkin). Bekor: /bekor")
+
+
+async def run_broadcast(tg: Telegram, by_chat_id: str, text: str) -> dict:
+    async with dbm.Session() as db:
+        users = (await db.scalars(
+            select(dbm.User).where(dbm.User.is_blocked.is_(False), dbm.User.is_stopped.is_(False)))).all()
+        rec = dbm.Broadcast(by_chat_id=str(by_chat_id), text=text, total=len(users))
+        db.add(rec)
+        await db.flush()
+        rec_id = rec.id
+        await db.commit()
+    sent = failed = 0
+    stopped: list[str] = []
+    for i, u in enumerate(users):
+        res = await tg.send_message(u.chat_id, text)
+        if res.get("ok"):
+            sent += 1
+        else:
+            failed += 1
+            d = str(res.get("description", "")).lower()
+            if "blocked" in d or "deactivated" in d or "chat not found" in d:
+                stopped.append(u.chat_id)
+        if i % 20 == 19:
+            await asyncio.sleep(1.0)
+    async with dbm.Session() as db:
+        for cid in stopped:
+            uu = (await db.scalars(select(dbm.User).where(dbm.User.chat_id == cid))).first()
+            if uu is not None:
+                uu.is_stopped = True
+        rec = await db.get(dbm.Broadcast, rec_id)
+        if rec is not None:
+            rec.sent, rec.failed, rec.finished_at = sent, failed, datetime.now(timezone.utc)
+        await db.commit()
+    return {"total": len(users), "sent": sent, "failed": failed}
+
+
+# ----------------------------------------------------------------- egasining matnli javobi
+async def handle_owner_text(tg: Telegram, db, chat_id: str, text: str) -> bool:
+    """PENDING rejimdagi egadan kelgan matn. True = ishlov berildi."""
+    mode = PENDING.get(str(chat_id))
+    if not mode:
+        return False
+    if text == "/bekor":
+        PENDING.pop(str(chat_id), None)
+        await tg.send_message(chat_id, "❌ Bekor qilindi.")
+        return True
+    if mode == "broadcast":
+        PENDING.pop(str(chat_id), None)
+        await db.commit()
+        await tg.send_message(chat_id, "📣 Yuborilyapti…")
+        r = await run_broadcast(tg, chat_id, text)
+        await tg.send_message(chat_id, f"✅ Tayyor. Jami {r['total']}, yuborildi {r['sent']}, yetmadi {r['failed']}.")
+        return True
+    if mode == "search":
+        PENDING.pop(str(chat_id), None)
+        u = await dbm.user_by_query(db, text)
+        await tg.send_message(chat_id, await user_card(db, u) if u else "❌ Topilmadi.")
+        return True
+    if mode == "channel":
+        PENDING.pop(str(chat_id), None)
+        if "|" not in text:
+            await tg.send_message(chat_id, "❌ Format: <code>@kanal | https://t.me/kanal</code>")
+            return True
+        cid, url = (p.strip() for p in text.split("|", 1))
+        _enabled, channels = await quiz.sub_config(db)
+        channels.append({"id": cid, "url": url})
+        await quiz.save_channels(db, channels)
+        await db.commit()
+        await tg.send_message(chat_id, f"✅ Kanal qo'shildi: {cid}")
+        return True
+    return False
+
+
+# ----------------------------------------------------------------- callback
+async def handle_callback(tg: Telegram, db, chat_id: str, message_id: int, data: str) -> bool:
+    if not data.startswith("adm:") or not config.is_owner(chat_id):
+        return False
+    p = data.split(":")
+    action = p[1] if len(p) > 1 else ""
+    if action == "home":
+        await tg.edit_message(chat_id, message_id, f"🛠 <b>{config.BRAND} — boshqaruv</b>", reply_markup=panel_keyboard())
+    elif action == "prov" and len(p) == 2:
+        t, kb = await _providers_view(db)
+        await tg.edit_message(chat_id, message_id, t, reply_markup=kb)
+    elif action == "prov" and len(p) == 4:
+        if p[3] in config.PROVIDER_ENV and config.provider_key(p[3]):
+            await dbm.set_setting(db, f"provider:{p[3]}", "on" if p[2] == "on" else "off")
+            await db.commit()
+        t, kb = await _providers_view(db)
+        await tg.edit_message(chat_id, message_id, t, reply_markup=kb)
+    elif action == "users":
+        await tg.edit_message(chat_id, message_id, await _users_view(db), reply_markup=_back())
+    elif action == "search":
+        PENDING[str(chat_id)] = "search"
+        await tg.edit_message(chat_id, message_id, "🔍 ID, @username yoki ismni yuboring:", reply_markup=_back())
+    elif action == "tests":
+        t, kb = _tests_view()
+        await tg.edit_message(chat_id, message_id, t, reply_markup=kb)
+    elif action == "tdel" and len(p) >= 3:
+        fname = data.split(":", 2)[2]
+        path = os.path.join(quiz.TESTS_DIR, fname)
+        if os.path.exists(path) and os.path.dirname(os.path.abspath(path)) == os.path.abspath(quiz.TESTS_DIR):
+            os.remove(path)
+        t, kb = _tests_view()
+        await tg.edit_message(chat_id, message_id, t, reply_markup=kb)
+    elif action == "sub" and len(p) == 2:
+        t, kb = await _sub_view(db)
+        await tg.edit_message(chat_id, message_id, t, reply_markup=kb)
+    elif action == "sub" and p[2] == "toggle":
+        enabled, _ch = await quiz.sub_config(db)
+        await dbm.set_setting(db, "sub:enabled", "off" if enabled else "on")
+        await db.commit()
+        t, kb = await _sub_view(db)
+        await tg.edit_message(chat_id, message_id, t, reply_markup=kb)
+    elif action == "sub" and p[2] == "add":
+        PENDING[str(chat_id)] = "channel"
+        await tg.edit_message(chat_id, message_id, "Kanalni yuboring:\n<code>@kanal | https://t.me/kanal</code>",
+                              reply_markup=_back("adm:sub"))
+    elif action == "sub" and p[2] == "del" and len(p) == 4:
+        _enabled, channels = await quiz.sub_config(db)
+        idx = int(p[3])
+        if 0 <= idx < len(channels):
+            channels.pop(idx)
+            await quiz.save_channels(db, channels)
+            await db.commit()
+        t, kb = await _sub_view(db)
+        await tg.edit_message(chat_id, message_id, t, reply_markup=kb)
+    elif action == "bc":
+        await start_broadcast(tg, chat_id)
+    else:
+        return False
+    return True

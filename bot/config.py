@@ -1,0 +1,58 @@
+"""Buyurtma bot sozlamalari — `buyurtma/.env` dan o'qiladi (OsonSlayd'dan alohida)."""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+ROOT = Path(__file__).resolve().parent.parent          # buyurtma/
+load_dotenv(ROOT / ".env")
+
+
+def _clean(v: str | None) -> str:
+    return (v or "").strip()
+
+
+# --- bot ---
+TELEGRAM_BOT_TOKEN = _clean(os.getenv("TELEGRAM_BOT_TOKEN"))
+TELEGRAM_MODE = _clean(os.getenv("TELEGRAM_MODE")) or "polling"
+
+# Egalar (bir nechta bo'lishi mumkin): vergul bilan ajratilgan chat_id lar.
+ADMIN_CHAT_IDS: set[str] = {
+    x.strip() for x in _clean(os.getenv("TELEGRAM_ADMIN_CHAT_ID")).replace(";", ",").split(",") if x.strip()
+}
+
+# --- brend (saytsiz, bot ichida ko'rinadi) ---
+BRAND = _clean(os.getenv("BRAND")) or "Buyurtma Bot"
+WELCOME = _clean(os.getenv("WELCOME")) or (
+    f"Assalomu alaykum! {BRAND} ga xush kelibsiz.\n"
+    "Quyidagi menyudan kerakli xizmatni tanlang."
+)
+
+# --- baza ---
+# Standart: buyurtma/ ichida SQLite fayl. Keyin Postgres (DATABASE_URL) qo'yiladi.
+DATABASE_URL = _clean(os.getenv("DATABASE_URL")) or f"sqlite+aiosqlite:///{ROOT / 'buyurtma.db'}"
+
+# --- AI provayderlar (kalitlar shu yerda; yoqish/o'chirish admin paneldan, bazada) ---
+# Provayder nomi -> .env dagi kalit o'zgaruvchisi.
+PROVIDER_ENV = {
+    "gemini": "GEMINI_API_KEY",
+    "deepseek": "DEEPSEEK_API_KEY",
+    "openai": "OPENAI_API_KEY",
+    "groq": "GROQ_API_KEY",
+    "anthropic": "ANTHROPIC_API_KEY",
+}
+
+
+def provider_key(name: str) -> str:
+    return _clean(os.getenv(PROVIDER_ENV.get(name, ""), ""))
+
+
+def is_owner(chat_id: str | int) -> bool:
+    return str(chat_id) in ADMIN_CHAT_IDS
+
+
+def masked_token() -> str:
+    t = TELEGRAM_BOT_TOKEN
+    return f"{t[:10]}…{t[-4:]}" if len(t) > 16 else "(yo'q)"
