@@ -107,7 +107,7 @@ _SLIDE_STYLES = {
                   "stat_grid va cards layoutlaridan ko'proq foydalaning.", 9),
     "slides:pro": ("💼 Professional slayd",
                    "Konsalting darajasidagi professional slaydlar; "
-                   "har slaydda bitta asosiy fikr, aniq struktura.", 10),
+                   "har slaydda bitta asosiy fikr, aniq struktura.", 13),
 }
 
 
@@ -397,6 +397,9 @@ async def _run_generation(tg: Telegram, chat_id: str, raw: str) -> None:
         await tg.send_message(chat_id, "❗ Mavzu juda qisqa. Qaytadan /start bosing yoki tugmani tanlang.")
         return
     style = st.get("style", "")
+    gen_key = st.get("key", "")
+    tier = "pro" if gen_key == "slides:pro" else ""
+    tier_label = _SLIDE_STYLES.get(gen_key, ("🖥️ Taqdimot",))[0]
     picked = st.get("design")
     # «auto» yoki tanlanmagan bo'lsa — mavzuga mos dizaynni o'zi topadi
     bundle_id = picked if (picked and picked != "auto" and bundles.is_known(picked)) else bundles.match(topic, 1)[0]
@@ -411,7 +414,7 @@ async def _run_generation(tg: Telegram, chat_id: str, raw: str) -> None:
     try:
         lang = await _user_lang(chat_id)
         deck = await slides.generate(topic, slide_count=n, language=config.LANG_NAME.get(lang, "o'zbek"),
-                                     extra=style, progress=progress)
+                                     extra=style, progress=progress, tier=tier)
         if progress:
             await progress("Fayl yig'ilyapti…")
         data = pptx_build.build(deck, bundle_id, language="uz")
@@ -442,7 +445,7 @@ async def _run_generation(tg: Telegram, chat_id: str, raw: str) -> None:
                                  caption=f"✅ <b>{deck.get('title', topic)}</b>\n"
                                          f"📊 {len(deck.get('slides', []))} slayd  ·  🎨 {bundle_name} — tayyor!")
     if res.get("ok"):
-        await _record(chat_id, "🖥️ Taqdimot", topic, res)
+        await _record(chat_id, tier_label, topic, res)
     if msg_id:
         if res.get("ok"):
             await tg.edit_message(chat_id, msg_id, "✅ Taqdimot tayyor! 🎉")

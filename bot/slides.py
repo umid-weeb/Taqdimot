@@ -90,6 +90,86 @@ def _formatter_user(title: str, lang: str, sections: list[dict]) -> str:
     )
 
 
+# ===================== Professional daraja (konsalting-grade) =====================
+_PRO_PLANNER_SYS = (
+    "Siz McKinsey/BCG darajasidagi strategiya konsultanti va taqdimot arxitektorisiz. "
+    "Barbara Minto 'Pyramid Principle' bo'yicha ishlaysiz: butun taqdimot bitta asosiy "
+    "xulosaga xizmat qiladi, har bo'lim — MUSTAQIL, to'liq fikr beradigan 'action title' "
+    "(ya'ni sarlavha — xulosa gap, 'Bozor 3 omil tufayli o'smoqda' kabi, 'Bozor haqida' kabi EMAS). "
+    "Hikoya chizig'i: kontekst → muammo/imkoniyat → tahlil → yechim → tavsiyalar. "
+    "MECE (bir-birini takrorlamaydigan, to'liq qamrab oladigan) struktura. Chuqur, aniq, "
+    "ma'lumotga asoslangan — umumiy gaplar emas. Yolg'on raqam IXTIRO QILMANG. Faqat haqiqiy JSON."
+)
+
+
+def _pro_planner_user(topic: str, n: int, lang: str, extra: str) -> str:
+    return (
+        f"MAVZU: {topic}\n"
+        f"TIL: {lang} (butun reja shu tilda; image_query HAR DOIM inglizcha)\n"
+        f"SLAYDLAR SONI: aniq {n} ta\n"
+        f"{('QO‘SHIMCHA KO‘RSATMA: ' + extra) if extra else ''}\n\n"
+        "STRUKTURA (konsalting oqimi):\n"
+        "  1-slayd: title (muqova)\n"
+        "  2-slayd: executive summary — asosiy xulosa va 3 ta tayanch fikr\n"
+        "  o'rta slaydlar: tahlil — har biri bitta action-title + dalillar (raqam/misol/taqqoslash)\n"
+        "  oxirgidan oldin: tavsiyalar / keyingi qadamlar\n"
+        "  oxirgi: closing — asosiy xabarni mustahkamlovchi yakun\n\n"
+        "Har bo'lim uchun JSON:\n"
+        '{"heading": "<ACTION TITLE — to\'liq xulosa gap>", '
+        '"key_message": "<shu slaydning bitta asosiy xabari>", '
+        '"intent": "title|summary|content|stats|compare|steps|timeline|recommend|closing", '
+        '"key_points": ["<aniq, dalilli fikr>", "..."], '
+        '"evidence": ["<raqam yoki aniq misol, FAQAT haqiqiy>", "..."], '
+        '"speaker_notes": "<ma\'ruzachi shu slaydda aytadigan 2-3 gap>", '
+        '"image_query": "<inglizcha rasm iborasi yoki bo\'sh>"}\n\n'
+        "Natija JSON: "
+        '{"title":"<taqdimot nomi>","subtitle":"<soha/kontekst>","topic_en":"<inglizcha nom>",'
+        '"sections":[<yuqoridagi obyekt> ...]}\n'
+        f"Aniq {n} ta section. Har heading — action title. Yolg'on statistika YO'Q."
+    )
+
+
+_PRO_FORMATTER_SYS = (
+    "Siz konsalting darajasidagi taqdimot dizayneri sisiz. Har bo'limni aniq, ta'sirli, "
+    "vizual boy Slide Schema v2 slaydga aylantirasiz. Qoidalar: (1) sarlavha — action title "
+    "(xulosa gap); (2) oddiy bullet o'rniga tuzilgan layoutlarni afzal ko'ring (stat_grid, "
+    "comparison_table, flowchart, timeline, two_column); (3) matn qisqa va zич; (4) har slaydga "
+    "'notes' — ma'ruzachi izohi. Faqat haqiqiy JSON."
+)
+
+
+def _pro_formatter_user(title: str, lang: str, sections: list[dict]) -> str:
+    import json as _j
+    sect_json = _j.dumps(sections, ensure_ascii=False)
+    return (
+        f"TAQDIMOT: {title}\nTIL: {lang}\n"
+        f"BO‘LIMLAR (shu tartibda, har biri 1 slayd):\n{sect_json}\n\n"
+        "Har bo'lim uchun bitta slayd obyekti. JSON: "
+        '{"slides": [{"layout":"<layout>","elements":[<element>...],"notes":"<ma\'ruzachi izohi>"}]}\n\n'
+        "LAYOUT (intent/kontentga qarab — xilma-xil tanlang, bento_cards ni haddan ko'p ishlatmang):\n"
+        "- title (1-slayd): text(role=title) + text(role=subtitle)\n"
+        "- stat_grid (summary/stats): text(role=title) + 2-4 stat(stat_val,stat_lbl) — raqamlar bor joyda\n"
+        "- comparison_table (compare): text(role=title) + table(columns,rows)\n"
+        "- two_column (compare/qarshi): text(role=title) + card(...,column=left|right)\n"
+        "- flowchart (steps/jarayon): text(role=title) + 2-5 step(step_num,step_title,step_desc)\n"
+        "- timeline (vaqt/bosqich): text(role=title) + 2-5 event(date,title,desc)\n"
+        "- bento_cards (content): text(role=title) + 2-4 card(card_title,card_body)\n"
+        "- image_showcase (content+rasm): text(role=title) + 2-3 card(card_title,card_body)\n"
+        "- quote: quote(text,author)\n"
+        "- closing (oxirgi): text(role=title) + text(role=body)\n\n"
+        "Element shakllari:\n"
+        '{"type":"text","role":"title|subtitle|body","text":"..."}\n'
+        '{"type":"card","card_title":"...","card_body":"...","column":"left|right"}\n'
+        '{"type":"step","step_num":1,"step_title":"...","step_desc":"..."}\n'
+        '{"type":"stat","stat_val":"42%","stat_lbl":"..."}\n'
+        '{"type":"event","date":"1991","title":"...","desc":"..."}\n'
+        '{"type":"table","columns":["A","B"],"rows":[["1","2"]]}\n'
+        '{"type":"quote","text":"...","author":"..."}\n'
+        "Sarlavha HAR DOIM action title. Rasm qo'shmang (tizim o'zi qo'yadi). 1-slayd title, oxirgi closing. "
+        "Har slaydga qisqa 'notes'. Yolg'on raqam ishlatmang."
+    )
+
+
 # --------------------------- normalize (deterministik) ---------------------------
 def _as_list(v) -> list:
     return v if isinstance(v, list) else ([] if v is None else [v])
@@ -155,7 +235,11 @@ def normalize_deck(raw: dict, title: str) -> dict:
         els = [e for e in (_norm_element(x) for x in _as_list(s.get("elements"))) if e]
         if not els:
             continue
-        slides_out.append({"layout": layout, "elements": els})
+        out = {"layout": layout, "elements": els}
+        notes = _s(s.get("notes") or s.get("speaker_notes"), 1600)
+        if notes:
+            out["notes"] = notes
+        slides_out.append(out)
     return {"title": title or raw.get("title") or "Taqdimot", "slides": slides_out}
 
 
@@ -241,17 +325,25 @@ def _add_agenda(deck: dict, sections: list[dict]) -> None:
 
 # --------------------------- ommaviy generatsiya ---------------------------
 async def generate(topic: str, *, slide_count: int = 8, language: str = "o'zbek",
-                   extra: str = "", with_images: bool = True, progress=None) -> dict:
+                   extra: str = "", with_images: bool = True, progress=None, tier: str = "") -> dict:
     """Mavzu -> tayyor deck (v2, rasmlar bilan). progress(str) — ixtiyoriy status callback.
+
+    tier="pro" — Professional daraja: konsalting-grade promptlar (action-title, MECE,
+    executive summary, tavsiyalar), boy layoutlar, ma'ruzachi izohlari (notes) va
+    provayderning KUCHLI modeli (ai.complete(pro=True)). Gemini kaliti bilan ham ishlaydi;
+    kuchli model (gemini-2.5-pro / Opus) sozlansa avtomatik ishlatadi.
 
     AI kalit yo'q yoki hamma provayder ishlamasa ai.AIError ko'tariladi.
     """
+    pro = (tier == "pro")
     slide_count = max(3, min(int(slide_count or 8), 20))
 
     if progress:
-        await progress("Reja tuzilyapti…")
-    plan = await ai.complete(_PLANNER_SYS, _planner_user(topic, slide_count, language, extra),
-                             json_mode=True, temperature=0.6, max_tokens=2048)
+        await progress("Reja tuzilyapti…" if not pro else "Konsalting rejasi tuzilyapti…")
+    planner_sys = _PRO_PLANNER_SYS if pro else _PLANNER_SYS
+    planner_usr = (_pro_planner_user if pro else _planner_user)(topic, slide_count, language, extra)
+    plan = await ai.complete(planner_sys, planner_usr, json_mode=True,
+                             temperature=0.5 if pro else 0.6, max_tokens=4096 if pro else 2048, pro=pro)
     title = str(plan.get("title") or topic).strip()
     subtitle = str(plan.get("subtitle") or "").strip()
     topic_en = str(plan.get("topic_en") or "").strip()
@@ -261,17 +353,28 @@ async def generate(topic: str, *, slide_count: int = 8, language: str = "o'zbek"
 
     if progress:
         await progress(f"{len(sections)} ta slayd yozilyapti…")
-    batch = 6
+    formatter_sys = _PRO_FORMATTER_SYS if pro else _FORMATTER_SYS
+    formatter_fn = _pro_formatter_user if pro else _formatter_user
+    batch = 4 if pro else 6
     all_slides: list[dict] = []
     for i in range(0, len(sections), batch):
         chunk = sections[i:i + batch]
-        res = await ai.complete(_FORMATTER_SYS, _formatter_user(title, language, chunk),
-                                json_mode=True, temperature=0.7, max_tokens=4096)
+        res = await ai.complete(formatter_sys, formatter_fn(title, language, chunk),
+                                json_mode=True, temperature=0.6 if pro else 0.7,
+                                max_tokens=6144 if pro else 4096, pro=pro)
         all_slides.extend(_as_list(res.get("slides")))
 
     deck = normalize_deck({"slides": all_slides, "title": title}, title)
     if not deck["slides"]:
         raise ai.AIError("Slaydlar yaratilmadi, qayta urinib ko'ring.")
+
+    # pro: ma'ruzachi izohi bo'lmagan slaydlarga rejadagi speaker_notes ni ulaymiz
+    if pro:
+        for i, sl in enumerate(deck["slides"]):
+            if "notes" not in sl and i < len(sections):
+                sn = _s(sections[i].get("speaker_notes"), 1600)
+                if sn:
+                    sl["notes"] = sn
 
     # muqova subtitle + agenda
     if subtitle and deck["slides"][0]["layout"] == "title":

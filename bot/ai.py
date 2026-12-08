@@ -16,7 +16,7 @@ import logging
 import os
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import httpx
 
@@ -30,7 +30,20 @@ TIMEOUT = float(config._clean(os.getenv("AI_TIMEOUT_SECONDS")) or 120)
 # Admin paneldan kalit/model/yoqish o'zgarganda refresh_from_db() yangilaydi.
 _db_keys: dict[str, str] = {}       # name -> API kalit (bazada)
 _db_models: dict[str, str] = {}     # name -> model override (bazada)
+_db_pro_models: dict[str, str] = {}  # name -> Professional (kuchli) model override (bazada)
 _db_flag: dict[str, str] = {}       # name -> "on" | "off" | "" (sozlanmagan)
+
+# Professional daraja uchun har provayderning kuchliroq modeli (standart).
+# Admin panel (aimodel_pro:<name>) yoki .env (<NAME>_PRO_MODEL) bilan almashtiriladi.
+# complete(pro=True) avval shuni sinaydi; model mavjud bo'lmasa (400/403/404) jim
+# asosiy modelга qaytadi — shuning uchun flash-only Gemini kaliti ham ishlayveradi.
+_PRO_DEFAULTS = {
+    "gemini": "gemini-2.5-pro",
+    "deepseek": "deepseek-reasoner",
+    "openai": "gpt-4o",
+    "groq": "llama-3.3-70b-versatile",
+    "anthropic": "claude-opus-4-1",
+}
 
 
 async def refresh_from_db(db) -> None:
@@ -39,8 +52,15 @@ async def refresh_from_db(db) -> None:
     for name in config.PROVIDER_ENV:
         _db_keys[name] = (await dbm.get_setting(db, f"aikey:{name}", "")).strip()
         _db_models[name] = (await dbm.get_setting(db, f"aimodel:{name}", "")).strip()
+        _db_pro_models[name] = (await dbm.get_setting(db, f"aimodel_pro:{name}", "")).strip()
         _db_flag[name] = (await dbm.get_setting(db, f"provider:{name}", "")).strip()
     log.info("AI kesh yangilandi: faol=%s", configured_names())
+
+
+def _pro_model(name: str) -> str:
+    """Professional daraja uchun provayderning kuchli modeli (bazada/.env/standart)."""
+    return (_db_pro_models.get(name) or _env(f"{name.upper()}_PRO_MODEL")
+            or _PRO_DEFAULTS.get(name, "")).strip()
 
 
 # API kalit faqat ASCII harf/raqam va - _ . belgilaridan iborat (bo'sh joy/emoji bo'lmaydi).
@@ -273,8 +293,13 @@ _DISPATCH = {"gemini": _call_gemini, "openai": _call_openai, "anthropic": _call_
 
 # --------------------------- ommaviy API ---------------------------
 async def complete(system: str, user: str, *, json_mode: bool = False,
-                   temperature: float = 0.7, max_tokens: int = 4096):
+                   temperature: float = 0.7, max_tokens: int = 4096, pro: bool = False):
     """Kaskad bo'yicha AI'ga so'rov. json_mode=True → parse qilingan obyekt, aks holda matn.
+
+    pro=True (Professional daraja) — har provayderning KUCHLI modeli (gemini-2.5-pro,
+    gpt-4o, ...) avval sinaladi; u mavjud bo'lmasa (400/403/404) jim asosiy modelга
+    qaytadi (provayder sovutilmaydi). Shuning uchun flash-only Gemini kaliti bilan ham
+    Professional ishlayveradi — kuchli kalit qo'shilsa avtomatik kuchli modelga o'tadi.
 
     Barcha provayderlar ishlamasa AIError.
     """
@@ -289,20 +314,35 @@ async def complete(system: str, user: str, *, json_mode: bool = False,
     async with httpx.AsyncClient(timeout=TIMEOUT) as client:
         for p in provs:
             fn = _DISPATCH[p.kind]
-            try:
-                text = await fn(client, p, system, user, json_mode, temperature, max_tokens)
-                if not (text or "").strip():
-                    raise AIError(f"{p.name}: bo'sh javob")
-                log.info("AI ok: %s (%s)", p.name, p.model)
-                return extract_json(text) if json_mode else text
-            except httpx.HTTPStatusError as e:
-                code = e.response.status_code
-                cd = DEAD_COOLDOWN if code in _DEAD_STATUSES else COOLDOWN
-                _cooldown[p.name] = time.time() + cd
-                last_err = e
-                log.warning("AI %s HTTP %s — %gs sovutildi", p.name, code, cd)
-            except Exception as e:  # noqa: BLE001
-                _cooldown[p.name] = time.time() + COOLDOWN
-                last_err = e
-                log.warning("AI %s xato: %s", p.name, e)
+            # pro: kuchli model birinchi, so'ng asosiy model (shu provayder ichida)
+            attempts = [p.model]
+            if pro:
+                pm = _pro_model(p.name)
+                if pm and pm != p.model:
+                    attempts = [pm, p.model]
+            for mi, model in enumerate(attempts):
+                prov = replace(p, model=model) if model != p.model else p
+                try:
+                    text = await fn(client, prov, system, user, json_mode, temperature, max_tokens)
+                    if not (text or "").strip():
+                        raise AIError(f"{p.name}: bo'sh javob")
+                    log.info("AI ok: %s (%s%s)", p.name, model,
+                             " · pro" if pro and mi == 0 and len(attempts) > 1 else "")
+                    return extract_json(text) if json_mode else text
+                except httpx.HTTPStatusError as e:
+                    code = e.response.status_code
+                    # Kuchli model mavjud emas/yaroqsiz → jim asosiy modelга qaytadi
+                    if mi == 0 and len(attempts) > 1 and code in (400, 403, 404):
+                        log.info("pro model %s yo'q (HTTP %s) → asosiy model", model, code)
+                        continue
+                    cd = DEAD_COOLDOWN if code in _DEAD_STATUSES else COOLDOWN
+                    _cooldown[p.name] = time.time() + cd
+                    last_err = e
+                    log.warning("AI %s HTTP %s — %gs sovutildi", p.name, code, cd)
+                    break
+                except Exception as e:  # noqa: BLE001
+                    _cooldown[p.name] = time.time() + COOLDOWN
+                    last_err = e
+                    log.warning("AI %s xato: %s", p.name, e)
+                    break
     raise ProviderError(f"Barcha provayderlar ishlamadi: {last_err}")
