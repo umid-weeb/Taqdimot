@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import select
 
-from bot import config, db as dbm, quiz
+from bot import ai, config, db as dbm, quiz
 from bot.tg import Telegram
 
 log = logging.getLogger("buyurtma.admin")
@@ -96,16 +96,34 @@ async def open_section(tg: Telegram, db, chat_id: str, section: str) -> None:
 
 # ----------------------------------------------------------------- AI provayderlar
 async def _providers_view(db) -> tuple[str, dict]:
-    rows, lines = [], ["🤖 <b>AI provayderlar</b>", "Kalit .env da bo'lsa yoqish mumkin."]
+    rows: list = []
+    lines = ["🤖 <b>AI provayderlar</b>",
+             "Kalitni shu yerda qo'shing, yoqing yoki o'chiring — hammasi botdan.", ""]
     for name in config.PROVIDER_ENV:
-        has_key = bool(config.provider_key(name))
-        on = (await dbm.get_setting(db, f"provider:{name}", "off")) == "on" and has_key
+        has_key = ai.key_present(name)
+        on = ai.is_enabled(name)
         state = "🟢 yoqilgan" if on else ("⚪️ o'chiq" if has_key else "🔒 kalit yo'q")
-        lines.append(f"• <b>{name}</b> — {state}")
+        extra = ""
         if has_key:
-            rows.append([{"text": f"{'🔴 O‘chirish' if on else '🟢 Yoqish'}: {name}",
-                          "callback_data": f"adm:prov:{'off' if on else 'on'}:{name}"}])
-    return "\n".join(lines), ({"inline_keyboard": rows} if rows else None)
+            src = "panel" if ai.db_has_key(name) else ".env"
+            extra = f" · <code>{ai.masked(name)}</code> ({src}) · model: <code>{ai.model_label(name)}</code>"
+        lines.append(f"• <b>{name}</b> — {state}{extra}")
+        # 1-qator: kalit qo'shish/almashtirish + (kalit bo'lsa) yoqish/o'chirish
+        row = [{"text": f"🔑 {name} kalit", "callback_data": f"adm:prov:key:{name}"}]
+        if has_key:
+            row.append({"text": "🔴 O'chirish" if on else "🟢 Yoqish",
+                        "callback_data": f"adm:prov:{'off' if on else 'on'}:{name}"})
+        rows.append(row)
+        # 2-qator (kalit panelda bo'lsa): model + kalitni o'chirish
+        if ai.db_has_key(name):
+            rows.append([{"text": f"⚙️ {name} model", "callback_data": f"adm:prov:mdl:{name}"},
+                         {"text": f"🗑 {name} kalit", "callback_data": f"adm:prov:del:{name}"}])
+    return "\n".join(lines), {"inline_keyboard": rows}
+
+
+async def _refresh_ai(db) -> None:
+    await db.commit()
+    await ai.refresh_from_db(db)
 
 
 # ----------------------------------------------------------------- foydalanuvchilar
@@ -204,7 +222,7 @@ async def run_broadcast(tg: Telegram, by_chat_id: str, text: str) -> dict:
 
 
 # ----------------------------------------------------------------- egasining matnli javobi
-async def handle_owner_text(tg: Telegram, db, chat_id: str, text: str) -> bool:
+async def handle_owner_text(tg: Telegram, db, chat_id: str, text: str, msg_id: int | None = None) -> bool:
     """PENDING rejimdagi egadan kelgan matn. True = ishlov berildi."""
     mode = PENDING.get(str(chat_id))
     if not mode:
@@ -212,6 +230,32 @@ async def handle_owner_text(tg: Telegram, db, chat_id: str, text: str) -> bool:
     if text == "/bekor":
         PENDING.pop(str(chat_id), None)
         await tg.send_message(chat_id, "❌ Bekor qilindi.")
+        return True
+    if mode.startswith("aikey:"):
+        name = mode.split(":", 1)[1]
+        PENDING.pop(str(chat_id), None)
+        key = text.strip()
+        if msg_id:  # sirni chatdan darhol o'chiramiz
+            await tg.delete_message(chat_id, msg_id)
+        if name in config.PROVIDER_ENV and len(key) >= 8:
+            await dbm.set_setting(db, f"aikey:{name}", key)
+            await dbm.set_setting(db, f"provider:{name}", "on")  # qo'shilganda avtomatik yoqiladi
+            await db.commit()
+            await ai.refresh_from_db(db)
+            await tg.send_message(chat_id, f"✅ <b>{name}</b> kaliti saqlandi va yoqildi: "
+                                           f"<code>{ai.masked(name)}</code>")
+        else:
+            await tg.send_message(chat_id, "❌ Kalit juda qisqa yoki provayder noto'g'ri.")
+        return True
+    if mode.startswith("aimodel:"):
+        name = mode.split(":", 1)[1]
+        PENDING.pop(str(chat_id), None)
+        val = "" if text.strip() in ("-", "") else text.strip()
+        if name in config.PROVIDER_ENV:
+            await dbm.set_setting(db, f"aimodel:{name}", val)
+            await db.commit()
+            await ai.refresh_from_db(db)
+            await tg.send_message(chat_id, f"✅ <b>{name}</b> model: <code>{ai.model_label(name)}</code>")
         return True
     if mode == "broadcast":
         PENDING.pop(str(chat_id), None)
@@ -263,9 +307,28 @@ async def handle_callback(tg: Telegram, db, chat_id: str, message_id: int, data:
         t, kb = await _providers_view(db)
         await tg.edit_message(chat_id, message_id, t, reply_markup=kb)
     elif action == "prov" and len(p) == 4:
-        if p[3] in config.PROVIDER_ENV and config.provider_key(p[3]):
-            await dbm.set_setting(db, f"provider:{p[3]}", "on" if p[2] == "on" else "off")
-            await db.commit()
+        sub, name = p[2], p[3]
+        if name not in config.PROVIDER_ENV:
+            return True
+        if sub == "key":
+            PENDING[str(chat_id)] = f"aikey:{name}"
+            await tg.edit_message(chat_id, message_id, f"🔑 <b>{name}</b> uchun API kalitni yuboring.\n"
+                                  "Xabaringiz avtomatik o'chiriladi (xavfsizlik uchun). Bekor: /bekor",
+                                  reply_markup=_back("adm:prov"))
+            return True
+        if sub == "mdl":
+            PENDING[str(chat_id)] = f"aimodel:{name}"
+            await tg.edit_message(chat_id, message_id, f"⚙️ <b>{name}</b> model nomini yuboring "
+                                  f"(hozir: <code>{ai.model_label(name)}</code>). Standartga qaytarish: «-». "
+                                  "Bekor: /bekor", reply_markup=_back("adm:prov"))
+            return True
+        if sub in ("on", "off") and ai.key_present(name):
+            await dbm.set_setting(db, f"provider:{name}", sub)
+            await _refresh_ai(db)
+        elif sub == "del":
+            await dbm.set_setting(db, f"aikey:{name}", "")
+            await dbm.set_setting(db, f"provider:{name}", "off")
+            await _refresh_ai(db)
         t, kb = await _providers_view(db)
         await tg.edit_message(chat_id, message_id, t, reply_markup=kb)
     elif action == "users":

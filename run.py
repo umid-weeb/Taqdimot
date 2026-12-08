@@ -13,7 +13,7 @@ import sys
 # `bot` paketini topish uchun (buyurtma/ ildizi)
 sys.path.insert(0, __file__.rsplit("/", 1)[0])
 
-from bot import config, db as dbm, quiz      # noqa: E402
+from bot import ai, config, db as dbm, quiz  # noqa: E402
 from bot.handler import handle_update        # noqa: E402
 from bot.tg import Telegram                  # noqa: E402
 
@@ -26,6 +26,8 @@ async def run_polling(stop: asyncio.Event | None = None) -> None:
         log.error("TELEGRAM_BOT_TOKEN bo'sh — .env ga qo'ying. Bot ishga tushmadi.")
         return
     await dbm.init_db()
+    async with dbm.Session() as db:          # admin paneldagi AI sozlamalarini keshga yuklash
+        await ai.refresh_from_db(db)
     async with Telegram() as tg:
         me = await tg.get_me()
         if not me.get("ok"):

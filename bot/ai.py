@@ -25,6 +25,38 @@ from . import config
 log = logging.getLogger("buyurtma.ai")
 
 TIMEOUT = float(config._clean(os.getenv("AI_TIMEOUT_SECONDS")) or 120)
+
+# --- bazadan boshqariladigan sozlamalar (admin paneldan) keshi ---
+# Admin paneldan kalit/model/yoqish o'zgarganda refresh_from_db() yangilaydi.
+_db_keys: dict[str, str] = {}       # name -> API kalit (bazada)
+_db_models: dict[str, str] = {}     # name -> model override (bazada)
+_db_flag: dict[str, str] = {}       # name -> "on" | "off" | "" (sozlanmagan)
+
+
+async def refresh_from_db(db) -> None:
+    """Admin paneldagi provayder sozlamalarini bazadan keshga yuklaydi."""
+    from . import db as dbm  # kech import — tsikldan qochish
+    for name in config.PROVIDER_ENV:
+        _db_keys[name] = (await dbm.get_setting(db, f"aikey:{name}", "")).strip()
+        _db_models[name] = (await dbm.get_setting(db, f"aimodel:{name}", "")).strip()
+        _db_flag[name] = (await dbm.get_setting(db, f"provider:{name}", "")).strip()
+    log.info("AI kesh yangilandi: faol=%s", configured_names())
+
+
+def _key_of(name: str) -> str:
+    """Bazadagi kalit ustun; bo'lmasa .env."""
+    return _db_keys.get(name) or config.provider_key(name)
+
+
+def _enabled(name: str) -> bool:
+    """Provayder ishlatilsinmi: yoqilgan-flag; .env kaliti uchun default yoqilgan."""
+    flag = _db_flag.get(name, "")
+    if flag == "on":
+        return True
+    if flag == "off":
+        return False
+    # flag sozlanmagan: .env da kalit bo'lsa avtomatik yoqilgan (orqaga-moslik)
+    return bool(config.provider_key(name)) and not _db_keys.get(name)
 COOLDOWN = 60.0          # oddiy xatolik
 DEAD_COOLDOWN = 900.0    # yomon kalit / kredit yo'q
 _DEAD_STATUSES = {401, 402, 403}
@@ -77,27 +109,55 @@ def _order() -> list[str]:
 
 
 def available() -> list[Provider]:
-    """Kaliti bor va hozir sovutilmagan provayderlar (tartib bo'yicha)."""
+    """Yoqilgan, kaliti bor va hozir sovutilmagan provayderlar (tartib bo'yicha)."""
     now = time.time()
     out: list[Provider] = []
     for name in _order():
-        key = config.provider_key(name)
-        if not key:
+        key = _key_of(name)
+        if not key or not _enabled(name):
             continue
         if _cooldown.get(name, 0) > now:
             continue
         base, model, model_env = _DEFAULTS[name]
-        out.append(Provider(name=name, base_url=base, api_key=key, model=_env(model_env, model)))
+        chosen_model = _db_models.get(name) or _env(model_env, model)
+        out.append(Provider(name=name, base_url=base, api_key=key, model=chosen_model))
     return out
 
 
 def has_any_key() -> bool:
-    return any(config.provider_key(n) for n in _DEFAULTS)
+    """Biror provayderda kalit bormi (bazada yoki .env da)."""
+    return any(_key_of(n) for n in _DEFAULTS)
 
 
 def configured_names() -> list[str]:
-    """Kaliti bor provayderlar nomi (admin panel ko'rsatuvi uchun)."""
-    return [n for n in _order() if config.provider_key(n)]
+    """Yoqilgan va kaliti bor provayderlar nomi (ishlatiladiganlar)."""
+    return [n for n in _order() if _key_of(n) and _enabled(n)]
+
+
+# --- admin panel uchun ommaviy yordamchilar ---
+def key_present(name: str) -> bool:
+    return bool(_key_of(name))
+
+
+def is_enabled(name: str) -> bool:
+    return _enabled(name) and key_present(name)
+
+
+def db_has_key(name: str) -> bool:
+    """Kalit bazadan (admin paneldan) qo'yilganmi — .env dan emas."""
+    return bool(_db_keys.get(name))
+
+
+def model_label(name: str) -> str:
+    base, model, model_env = _DEFAULTS.get(name, ("", "", ""))
+    return _db_models.get(name) or _env(model_env, model)
+
+
+def masked(name: str) -> str:
+    k = _key_of(name)
+    if not k:
+        return ""
+    return f"{k[:4]}…{k[-4:]}" if len(k) > 10 else "••••"
 
 
 # --------------------------- lenient JSON (orchestrator._json dan) ---------------------------

@@ -78,6 +78,9 @@ class Telegram:
     async def get_me(self) -> dict:
         return await self.call("getMe")
 
+    async def delete_message(self, chat_id: str | int, message_id: int) -> dict:
+        return await self.call("deleteMessage", chat_id=chat_id, message_id=message_id)
+
     async def send_document(self, chat_id: str | int, content: bytes, filename: str,
                             caption: str = "") -> dict:
         """Fayl (bayt) yuborish — multipart. 429 bo'lsa bir marta kutib qayta uradi."""

@@ -77,7 +77,8 @@ async def _on_message(tg: Telegram, db, msg: dict) -> None:
         return
 
     # adminning PENDING matni (broadcast/search/channel/addadmin)
-    if text and await admin.is_admin(db, chat_id) and await admin.handle_owner_text(tg, db, chat_id, text):
+    if (text and await admin.is_admin(db, chat_id)
+            and await admin.handle_owner_text(tg, db, chat_id, text, msg.get("message_id"))):
         return
 
     # test uchun fan nomi
@@ -328,9 +329,11 @@ async def _on_action(tg: Telegram, db, chat_id: str, uid: str, key: str) -> None
         return
     if key in _SLIDE_STYLES:
         label, style, n = _SLIDE_STYLES[key]
-        if not ai.has_any_key():
-            await tg.send_message(chat_id, "⚠️ AI hali ulanmagan. Admin <code>buyurtma/.env</code> ga "
-                                           "AI kaliti (masalan GEMINI_API_KEY) qo'yishi kerak.")
+        if not ai.configured_names():
+            hint = ("Admin panel → «🤖 AI provayderlar» dan AI kaliti qo'ying va yoqing."
+                    if await admin.is_admin(db, chat_id)
+                    else "Admin hali AI provayderini yoqmagan.")
+            await tg.send_message(chat_id, f"⚠️ AI hali ulanmagan. {hint}")
             return
         GEN[chat_id] = {"key": key, "style": style, "n": n}
         await tg.send_message(chat_id, f"<b>{label}</b>\n\nTaqdimot <b>mavzusini</b> yozing "
