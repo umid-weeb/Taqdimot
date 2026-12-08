@@ -1,30 +1,32 @@
 """Taqdimot generatsiyasi — OsonSlayd orchestrator oqimining yengil varianti.
 
 Bosqichlar (Celery/Redis/DB'siz, bot ichida async):
-  1. planner  : mavzu -> reja (sections[]) JSON
-  2. formatter: reja -> slayd JSON (DeckV2 ko'rinishida) partiyalab
-  3. normalize: sxemaga moslash (deterministik, LLM'siz) -> keyin pptx.build()
+  1. planner  : mavzu -> reja (title, subtitle, sections[] + image_query) JSON
+  2. formatter: reja -> Slide Schema v2 slaydlar (pptx_v2 o'qiydigan elementlar)
+  3. normalize: sxemaga moslash (deterministik, LLM'siz)
+  4. rasm boyitish: mavzuga mos foto (Wikipedia/Commons/stock) slaydlarga ulanadi
+  -> keyin pptx_build.build(deck, bundle_id) chiroyli dizaynli .pptx chiqaradi.
 
-Slayd sxemasi OsonSlayd `schemas/slides_v2.py` ning qisqartirilgan varianti:
-  deck  = {title, slides:[slide]}
-  slide = {layout, elements:[element]}
-  element turlari: text(role), card, step, stat, table, quote, bullet(list)
-
-Layout to'plami (botga yetarli): title, bullets, two_column, cards, stat_grid,
-numbered_list, table, quote, closing. Noma'lum layout -> bullets.
+Slayd sxemasi OsonSlayd `pptx_v2.parse` o'qiydigan ko'rinishda:
+  deck  = {title, slides:[{layout, elements:[element]}]}
+  element: text(role), card, step, stat, table, quote, event, image(role)
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 
-from . import ai
+from . import ai, images
 
 log = logging.getLogger("buyurtma.slides")
 
-LAYOUTS = {"title", "bullets", "two_column", "cards", "stat_grid",
-           "numbered_list", "table", "quote", "closing"}
+# pptx_v2 taniydigan layoutlar (schema.ts resolveLayout bilan bir xil).
+LAYOUTS = {"title", "bento_cards", "two_column", "stat_grid", "flowchart",
+           "comparison_table", "quote", "image_showcase", "timeline", "closing"}
 
-# OsonSlayd prompt uslubiga mos: aniq JSON sxema, tilni saqlash, yolg'on raqam yo'q.
+# Rasm qo'yiladigan slayd ulushi (kechikish va API chaqiruvini nazorat qilish uchun).
+MAX_PHOTOS = 5
+
 _PLANNER_SYS = (
     "Siz tajribali taqdimot arxitektorisiz. Berilgan mavzu bo'yicha ilmiy-mantiqiy, "
     "hikoya izchilligiga ega reja tuzasiz. Har bir bo'lim bitta slaydga aylanadi. "
@@ -35,20 +37,23 @@ _PLANNER_SYS = (
 def _planner_user(topic: str, n: int, lang: str, extra: str) -> str:
     return (
         f"MAVZU: {topic}\n"
-        f"TIL: {lang} (butun reja shu tilda)\n"
-        f"SLAYDLAR SONI: aniq {n} ta (birinchi — sarlavha, oxirgi — xulosa)\n"
+        f"TIL: {lang} (butun reja shu tilda, lekin image_query HAR DOIM inglizcha)\n"
+        f"SLAYDLAR SONI: aniq {n} ta (1-chi — sarlavha, oxirgi — xulosa)\n"
         f"{('QO‘SHIMCHA KO‘RSATMA: ' + extra) if extra else ''}\n\n"
         "Quyidagi JSON ni qaytaring:\n"
         '{"title": "<taqdimot sarlavhasi>", '
+        '"subtitle": "<qisqa izoh yoki soha>", '
+        '"topic_en": "<mavzuning inglizcha nomi, rasm qidirish uchun>", '
         '"sections": [{"heading": "<slayd sarlavhasi>", '
-        '"intent": "title|content|stats|compare|list|quote|closing", '
-        '"key_points": ["<qisqa fikr>", ...]}]}\n'
-        f"Aniq {n} ta section bo'lsin. Yolg'on statistika kiritmang."
+        '"intent": "title|content|stats|compare|steps|timeline|quote|closing", '
+        '"key_points": ["<qisqa fikr>", ...], '
+        '"image_query": "<shu slayd uchun inglizcha rasm qidiruv iborasi yoki bo\'sh>"}]}\n'
+        f"Aniq {n} ta section. Yolg'on statistika kiritmang. image_query aniq va inglizcha bo'lsin."
     )
 
 
 _FORMATTER_SYS = (
-    "Siz taqdimot dizayneri sisiz. Reja bo'limini chiroyli, aniq slayd JSON ga aylantirasiz. "
+    "Siz taqdimot dizayneri sisiz. Reja bo'limini chiroyli, aniq Slide Schema v2 slaydga aylantirasiz. "
     "Matn qisqa va ta'sirli bo'lsin (slayd — kitob emas). Faqat haqiqiy JSON qaytaring."
 )
 
@@ -59,27 +64,29 @@ def _formatter_user(title: str, lang: str, sections: list[dict]) -> str:
     return (
         f"TAQDIMOT: {title}\nTIL: {lang}\n"
         f"BO‘LIMLAR (shu tartibda, har biri 1 slayd):\n{sect_json}\n\n"
-        "Har bir bo'lim uchun bitta slayd obyektini yarating. JSON:\n"
+        "Har bo'lim uchun bitta slayd obyekti. JSON: "
         '{"slides": [{"layout": "<layout>", "elements": [<element>, ...]}]}\n\n'
-        "LAYOUT variantlari va ularning elementlari:\n"
-        "- title: text(role=title), text(role=subtitle)\n"
-        "- bullets: text(role=title), bullet(items=[...])\n"
-        "- numbered_list: text(role=title), step(step_num,step_title,step_desc) lar\n"
-        "- two_column: text(role=title), card(card_title,card_body) x2\n"
-        "- cards: text(role=title), card(card_title,card_body) 2-4 ta\n"
-        "- stat_grid: text(role=title), stat(stat_val,stat_lbl) 2-4 ta\n"
-        "- table: text(role=title), table(columns=[...],rows=[[...]])\n"
+        "LAYOUT (intent ga qarab tanlang):\n"
+        "- title (1-slayd): text(role=title), text(role=subtitle)\n"
+        "- bento_cards (content): text(role=title) + 2-4 card(card_title,card_body)\n"
+        "- two_column (compare): text(role=title) + card(card_title,card_body,column=left|right) lar\n"
+        "- stat_grid (stats): text(role=title) + 2-4 stat(stat_val,stat_lbl)\n"
+        "- flowchart (steps): text(role=title) + 2-5 step(step_num,step_title,step_desc)\n"
+        "- comparison_table (compare): text(role=title) + table(columns,rows)\n"
+        "- timeline (timeline): text(role=title) + 2-5 event(date,title,desc)\n"
         "- quote: quote(text,author)\n"
-        "- closing: text(role=title), text(role=subtitle)\n\n"
+        "- image_showcase (content+rasm): text(role=title) + 2-3 card(card_title,card_body)\n"
+        "- closing (oxirgi): text(role=title), text(role=body)\n\n"
         "Element shakllari:\n"
         '{"type":"text","role":"title|subtitle|body","text":"..."}\n'
-        '{"type":"bullet","items":["...","..."]}\n'
+        '{"type":"card","card_title":"...","card_body":"...","column":"left|right"}\n'
         '{"type":"step","step_num":1,"step_title":"...","step_desc":"..."}\n'
-        '{"type":"card","card_title":"...","card_body":"..."}\n'
         '{"type":"stat","stat_val":"42%","stat_lbl":"..."}\n'
+        '{"type":"event","date":"1991","title":"...","desc":"..."}\n'
         '{"type":"table","columns":["A","B"],"rows":[["1","2"]]}\n'
         '{"type":"quote","text":"...","author":"..."}\n'
-        "Birinchi slayd title, oxirgisi closing bo'lsin. Yolg'on raqam ishlatmang."
+        "Rasm qo'shmang — rasmlarni tizim o'zi qo'yadi. 1-slayd title, oxirgisi closing. "
+        "Content slaydlar uchun image_showcase ni afzal ko'ring. Yolg'on raqam ishlatmang."
     )
 
 
@@ -88,58 +95,63 @@ def _as_list(v) -> list:
     return v if isinstance(v, list) else ([] if v is None else [v])
 
 
+def _s(v, n: int) -> str:
+    return str(v).strip()[:n] if v is not None else ""
+
+
 def _norm_element(el: dict) -> dict | None:
     if not isinstance(el, dict):
         return None
     t = str(el.get("type", "")).lower()
     if t == "text":
-        txt = str(el.get("text", "")).strip()
+        txt = _s(el.get("text"), 1200)
         if not txt:
             return None
         role = el.get("role", "body")
-        return {"type": "text", "role": role if role in ("title", "subtitle", "body", "caption") else "body",
-                "text": txt[:600]}
-    if t == "bullet":
+        return {"type": "text", "role": role if role in ("title", "subtitle", "body", "agenda") else "body", "text": txt}
+    if t in ("bullet", "list"):
         items = [str(x).strip() for x in _as_list(el.get("items")) if str(x).strip()]
-        return {"type": "bullet", "items": items[:8]} if items else None
+        return {"type": "text", "role": "body", "text": "\n".join(items[:8])} if items else None
     if t == "step":
-        title = str(el.get("step_title", "")).strip()
+        title = _s(el.get("step_title") or el.get("text"), 120)
         if not title:
             return None
-        return {"type": "step", "step_num": el.get("step_num") or 0,
-                "step_title": title[:120], "step_desc": str(el.get("step_desc", "")).strip()[:300]}
+        return {"type": "step", "step_num": el.get("step_num") or 0, "step_title": title,
+                "step_desc": _s(el.get("step_desc"), 300)}
     if t == "card":
-        title = str(el.get("card_title", "")).strip()
-        if not title:
+        title = _s(el.get("card_title"), 120)
+        body = _s(el.get("card_body") or el.get("text"), 400)
+        if not (title or body):
             return None
-        return {"type": "card", "card_title": title[:120],
-                "card_body": str(el.get("card_body", "")).strip()[:400]}
+        out = {"type": "card", "card_title": title, "card_body": body}
+        if el.get("column") in ("left", "right"):
+            out["column"] = el["column"]
+        return out
     if t == "stat":
-        val = str(el.get("stat_val", "")).strip()
-        if not val:
-            return None
-        return {"type": "stat", "stat_val": val[:40], "stat_lbl": str(el.get("stat_lbl", "")).strip()[:120]}
+        val = _s(el.get("stat_val"), 40)
+        return {"type": "stat", "stat_val": val, "stat_lbl": _s(el.get("stat_lbl"), 120)} if val else None
+    if t == "event":
+        title = _s(el.get("title"), 120)
+        return {"type": "event", "date": _s(el.get("date"), 16), "title": title,
+                "desc": _s(el.get("desc"), 300)} if title else None
     if t == "table":
-        cols = [str(c).strip() for c in _as_list(el.get("columns"))]
-        rows = [[str(c).strip() for c in _as_list(r)] for r in _as_list(el.get("rows"))]
+        cols = [_s(c, 40) for c in _as_list(el.get("columns"))]
+        rows = [[_s(c, 80) for c in _as_list(r)] for r in _as_list(el.get("rows"))]
         return {"type": "table", "columns": cols, "rows": rows} if cols else None
     if t == "quote":
-        txt = str(el.get("text", "")).strip()
-        if not txt:
-            return None
-        return {"type": "quote", "text": txt[:400], "author": str(el.get("author", "")).strip()[:80]}
+        txt = _s(el.get("text"), 400)
+        return {"type": "quote", "text": txt, "author": _s(el.get("author"), 80)} if txt else None
     return None
 
 
 def normalize_deck(raw: dict, title: str) -> dict:
-    """LLM javobini xavfsiz, sxemaga mos deck ga aylantiradi."""
     slides_out: list[dict] = []
     for s in _as_list(raw.get("slides")):
         if not isinstance(s, dict):
             continue
-        layout = str(s.get("layout", "bullets")).lower()
+        layout = str(s.get("layout", "bento_cards")).lower()
         if layout not in LAYOUTS:
-            layout = "bullets"
+            layout = "bento_cards"
         els = [e for e in (_norm_element(x) for x in _as_list(s.get("elements"))) if e]
         if not els:
             continue
@@ -147,12 +159,92 @@ def normalize_deck(raw: dict, title: str) -> dict:
     return {"title": title or raw.get("title") or "Taqdimot", "slides": slides_out}
 
 
+# --------------------------- rasm boyitish ---------------------------
+def _slide_title(slide: dict) -> str:
+    for e in slide.get("elements", []):
+        if e.get("type") == "text" and e.get("role") == "title":
+            return e.get("text", "")
+    return ""
+
+
+async def _enrich_images(deck: dict, sections: list[dict], topic: str, topic_en: str, lang: str) -> None:
+    """Mavzuga mos fotolarni slaydlarga ulaydi (muqova hero + content slaydlar).
+
+    Qidiruv sinxron (httpx) — asyncio.to_thread bilan parallel bajariladi.
+    Faqat MAX_PHOTOS tagacha, noto'g'ri rasm tushmasligi uchun relevant_only."""
+    slides = deck["slides"]
+    must = topic_en or topic
+
+    # har slaydga qidiruv iborasi: reja image_query, bo'lmasa slayd sarlavhasi
+    queries: dict[int, str] = {}
+    for i, sl in enumerate(slides):
+        if sl["layout"] in ("title", "closing", "quote", "comparison_table", "stat_grid"):
+            if sl["layout"] != "title":
+                continue
+        sec = sections[i] if i < len(sections) else {}
+        q = (sec.get("image_query") or "").strip() or _slide_title(sl) or topic
+        queries[i] = q
+
+    # muqova (hero) — landshaft foto
+    async def _cover():
+        return await asyncio.to_thread(images.search_photos, queries.get(0) or topic,
+                                       limit=1, lang=lang, prefer_photo=True, must=must)
+
+    # content slaydlar — birini qoldirib boyitamiz (xilma-xillik uchun)
+    content_idx = [i for i in queries if i != 0][:MAX_PHOTOS * 2:1]
+    content_idx = content_idx[::2][:MAX_PHOTOS]  # har ikkinchisi
+
+    async def _one(i: int):
+        res = await asyncio.to_thread(images.search_photos, queries[i], limit=1, lang=lang, must=must)
+        return i, res
+
+    cover_task = asyncio.create_task(_cover())
+    content_results = await asyncio.gather(*[_one(i) for i in content_idx], return_exceptions=True)
+
+    try:
+        cover = await cover_task
+    except Exception:  # noqa: BLE001
+        cover = []
+    if cover:
+        img = cover[0]
+        slides[0]["elements"].append(_image_el(img, role="hero"))
+
+    for res in content_results:
+        if isinstance(res, Exception) or not res:
+            continue
+        i, found = res
+        if not found:
+            continue
+        img = found[0]
+        slides[i]["elements"].append(_image_el(img, role="inline"))
+        if slides[i]["layout"] in ("bento_cards", "two_column"):
+            slides[i]["layout"] = "image_showcase"
+
+
+def _image_el(img: dict, role: str) -> dict:
+    return {"type": "image", "role": role, "url": img["url"],
+            "caption": img.get("caption", ""), "attribution": img.get("attribution", ""),
+            "license": img.get("license", "")}
+
+
+def _add_agenda(deck: dict, sections: list[dict]) -> None:
+    """Muqovaga reja (birinchi bo'lim sarlavhalari) qo'shadi — bo'sh ko'rinmasin."""
+    if not deck["slides"]:
+        return
+    cover = deck["slides"][0]
+    if cover["layout"] != "title":
+        return
+    headings = [s.get("heading", "").strip() for s in sections[1:4] if s.get("heading")]
+    if headings and not any(e.get("role") == "agenda" for e in cover["elements"]):
+        cover["elements"].append({"type": "text", "role": "agenda", "text": "\n".join(headings[:3])})
+
+
 # --------------------------- ommaviy generatsiya ---------------------------
 async def generate(topic: str, *, slide_count: int = 8, language: str = "o'zbek",
-                   extra: str = "", progress=None) -> dict:
-    """Mavzu -> tayyor deck (normalize qilingan). progress(str) — ixtiyoriy status callback.
+                   extra: str = "", with_images: bool = True, progress=None) -> dict:
+    """Mavzu -> tayyor deck (v2, rasmlar bilan). progress(str) — ixtiyoriy status callback.
 
-    AI kalit yo'q bo'lsa yoki hamma provayder ishlamasa ai.AIError ko'tariladi.
+    AI kalit yo'q yoki hamma provayder ishlamasa ai.AIError ko'tariladi.
     """
     slide_count = max(3, min(int(slide_count or 8), 20))
 
@@ -161,13 +253,14 @@ async def generate(topic: str, *, slide_count: int = 8, language: str = "o'zbek"
     plan = await ai.complete(_PLANNER_SYS, _planner_user(topic, slide_count, language, extra),
                              json_mode=True, temperature=0.6, max_tokens=2048)
     title = str(plan.get("title") or topic).strip()
+    subtitle = str(plan.get("subtitle") or "").strip()
+    topic_en = str(plan.get("topic_en") or "").strip()
     sections = [s for s in _as_list(plan.get("sections")) if isinstance(s, dict)]
     if not sections:
         raise ai.AIError("Reja bo'sh chiqdi, mavzuni aniqroq yozing.")
 
     if progress:
         await progress(f"{len(sections)} ta slayd yozilyapti…")
-    # partiyalab formatlash (uzun deck ni bo'lib) — token limitidan himoya
     batch = 6
     all_slides: list[dict] = []
     for i in range(0, len(sections), batch):
@@ -179,5 +272,21 @@ async def generate(topic: str, *, slide_count: int = 8, language: str = "o'zbek"
     deck = normalize_deck({"slides": all_slides, "title": title}, title)
     if not deck["slides"]:
         raise ai.AIError("Slaydlar yaratilmadi, qayta urinib ko'ring.")
+
+    # muqova subtitle + agenda
+    if subtitle and deck["slides"][0]["layout"] == "title":
+        if not any(e.get("role") == "subtitle" for e in deck["slides"][0]["elements"]):
+            deck["slides"][0]["elements"].append({"type": "text", "role": "subtitle", "text": subtitle[:160]})
+    _add_agenda(deck, sections)
+
+    if with_images:
+        if progress:
+            await progress("Mavzuga mos rasmlar tanlanyapti…")
+        lang2 = "uz" if "zbek" in language.lower() or language.lower() in ("uz", "o'zbek", "o‘zbek") else "en"
+        try:
+            await _enrich_images(deck, sections, topic, topic_en, lang2)
+        except Exception as exc:  # noqa: BLE001 — rasm ixtiyoriy, hech qachon generatsiyani buzmaydi
+            log.info("rasm boyitish o'tkazib yuborildi: %s", exc)
+
     log.info("deck tayyor: %s slayd (%s)", len(deck["slides"]), title)
     return deck

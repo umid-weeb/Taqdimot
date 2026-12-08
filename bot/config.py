@@ -48,6 +48,11 @@ PROVIDER_ENV = {
 }
 
 
+# --- rasm manbalari (ixtiyoriy; bo'lmasa Wikipedia/Commons bepul ishlatiladi) ---
+UNSPLASH_ACCESS_KEY = _clean(os.getenv("UNSPLASH_ACCESS_KEY"))
+PEXELS_API_KEY = _clean(os.getenv("PEXELS_API_KEY"))
+
+
 def provider_key(name: str) -> str:
     return _clean(os.getenv(PROVIDER_ENV.get(name, ""), ""))
 

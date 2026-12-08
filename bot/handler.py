@@ -5,7 +5,7 @@ import logging
 import os
 import re
 
-from bot import admin, ai, config, db as dbm, designs, menu, pptx_build, quiz, slides
+from bot import admin, ai, bundles, config, db as dbm, designs, menu, pptx_build, quiz, slides
 from bot.tg import Telegram
 
 log = logging.getLogger("buyurtma.handler")
@@ -183,23 +183,29 @@ def _parse_topic(raw: str, default_n: int) -> tuple[str, int]:
 
 
 def _design_keyboard(idx: int) -> dict:
-    d = designs.DESIGNS[idx]
+    total = designs.count()
+    key = designs.keys()[idx]
+    m = designs.meta(key)
     return {"inline_keyboard": [
+        [{"text": "✨ Avtomatik — mavzuga mos", "callback_data": "dz:auto"}],
         [{"text": "◀️", "callback_data": f"dz:p:{idx}"},
-         {"text": f"{idx + 1}/{len(designs.DESIGNS)}", "callback_data": "dz:x"},
+         {"text": f"{idx + 1}/{total}", "callback_data": "dz:x"},
          {"text": "▶️", "callback_data": f"dz:n:{idx}"}],
-        [{"text": f"✅ Shu dizayn: {d['name']}", "callback_data": f"dz:ok:{idx}"}],
+        [{"text": f"✅ Shu dizayn: {m['name']}", "callback_data": f"dz:ok:{idx}"}],
     ]}
 
 
 def _design_caption(idx: int) -> str:
-    d = designs.DESIGNS[idx]
-    return f"🎨 <b>{d['name']}</b>\n{d['tag']}\n\n◀️ ▶️ bilan ko'ring, «✅ Shu dizayn» bilan tanlang."
+    key = designs.keys()[idx]
+    m = designs.meta(key)
+    return (f"🎨 <b>{m['name']}</b>  ·  {idx + 1}/{designs.count()}\n{m['tag']}\n\n"
+            "◀️ ▶️ bilan ko'ring, «✅ Shu dizayn» bilan tanlang — yoki «✨ Avtomatik» bosing, "
+            "tizim mavzuga mos dizaynni o'zi topadi.")
 
 
 async def _send_design(tg: Telegram, chat_id: str, idx: int, message_id: int | None = None) -> None:
-    idx %= len(designs.DESIGNS)
-    photo = designs.preview_bytes(designs.DESIGNS[idx]["key"])
+    idx %= designs.count()
+    photo = designs.preview_bytes(designs.keys()[idx])
     if not photo:
         await tg.send_message(chat_id, "❌ Dizayn namunasi yuklanmadi.")
         return
@@ -209,6 +215,25 @@ async def _send_design(tg: Telegram, chat_id: str, idx: int, message_id: int | N
         await tg.send_photo(chat_id, photo, _design_caption(idx), _design_keyboard(idx))
 
 
+async def _pick_design(tg: Telegram, db, chat_id: str, key: str, name: str) -> None:
+    """Dizayn tanlangach: AI ulanganini tekshirib, mavzu so'raydi."""
+    if not ai.configured_names():
+        hint = ("Admin panel → «🤖 AI provayderlar» dan AI kaliti qo'ying va yoqing."
+                if await admin.is_admin(db, chat_id)
+                else "Admin hali AI provayderini yoqmagan.")
+        await tg.send_message(chat_id, f"🎨 Dizayn: <b>{name}</b> tanlandi.\n\n"
+                                       f"⚠️ Lekin AI hali ulanmagan. {hint}")
+        GEN.pop(chat_id, None)
+        return
+    if chat_id in GEN:
+        GEN[chat_id]["design"] = key
+        GEN[chat_id]["await_topic"] = True
+    note = ("\n<i>Dizaynni tizim mavzuga qarab o'zi tanlaydi.</i>" if key == "auto" else "")
+    await tg.send_message(chat_id, f"🎨 Dizayn: <b>{name}</b>{note}\n\nEndi taqdimot <b>mavzusini</b> "
+                                   "yozing (masalan: «Raqamli iqtisodiyot»).\n"
+                                   "Ixtiyoriy: «Amir Temur, 12 slayd».\n/bekor — bekor qilish.")
+
+
 async def _run_generation(tg: Telegram, chat_id: str, raw: str) -> None:
     st = GEN.pop(chat_id, None) or {}
     topic, n = _parse_topic(raw, st.get("n", 8))
@@ -216,7 +241,10 @@ async def _run_generation(tg: Telegram, chat_id: str, raw: str) -> None:
         await tg.send_message(chat_id, "❗ Mavzu juda qisqa. Qaytadan /start bosing yoki tugmani tanlang.")
         return
     style = st.get("style", "")
-    design = st.get("design")
+    picked = st.get("design")
+    # «auto» yoki tanlanmagan bo'lsa — mavzuga mos dizaynni o'zi topadi
+    bundle_id = picked if (picked and picked != "auto" and bundles.is_known(picked)) else bundles.match(topic, 1)[0]
+    bundle_name = (bundles.get(bundle_id) or {}).get("name", bundle_id)
     status = await tg.send_message(chat_id, "⏳ Taqdimot tayyorlanmoqda…\n<i>Reja tuzilyapti…</i>")
     msg_id = (status.get("result") or {}).get("message_id")
 
@@ -229,7 +257,7 @@ async def _run_generation(tg: Telegram, chat_id: str, raw: str) -> None:
                                      extra=style, progress=progress)
         if progress:
             await progress("Fayl yig'ilyapti…")
-        data = pptx_build.build(deck, design)
+        data = pptx_build.build(deck, bundle_id, language="uz")
     except ai.AIError as e:
         if msg_id:
             await tg.edit_message(chat_id, msg_id, f"❌ {e}")
@@ -245,7 +273,7 @@ async def _run_generation(tg: Telegram, chat_id: str, raw: str) -> None:
     fname = re.sub(r"[^\w\s-]", "", topic)[:40].strip().replace(" ", "_") or "taqdimot"
     res = await tg.send_document(chat_id, data, f"{fname}.pptx",
                                  caption=f"✅ <b>{deck.get('title', topic)}</b>\n"
-                                         f"📊 {len(deck.get('slides', []))} slayd — tayyor!")
+                                         f"📊 {len(deck.get('slides', []))} slayd  ·  🎨 {bundle_name} — tayyor!")
     if msg_id:
         if res.get("ok"):
             await tg.edit_message(chat_id, msg_id, "✅ Taqdimot tayyor! 🎉")
@@ -371,24 +399,15 @@ async def _on_callback(tg: Telegram, db, cq: dict) -> None:
             idx = int(parts[2]) + (1 if sub == "n" else -1)
             await tg.answer_callback(cq_id)
             await _send_design(tg, chat_id, idx, message_id)
+        elif sub == "auto":
+            await tg.answer_callback(cq_id, "✨ Avtomatik")
+            await _pick_design(tg, db, chat_id, "auto", "✨ Avtomatik (mavzuga mos)")
         elif sub == "ok" and len(parts) == 3:
-            idx = int(parts[2]) % len(designs.DESIGNS)
-            d = designs.DESIGNS[idx]
-            await tg.answer_callback(cq_id, f"✅ {d['name']}")
-            if not ai.configured_names():
-                hint = ("Admin panel → «🤖 AI provayderlar» dan AI kaliti qo'ying va yoqing."
-                        if await admin.is_admin(db, chat_id)
-                        else "Admin hali AI provayderini yoqmagan.")
-                await tg.send_message(chat_id, f"🎨 Dizayn: <b>{d['name']}</b> tanlandi.\n\n"
-                                               f"⚠️ Lekin AI hali ulanmagan. {hint}")
-                GEN.pop(chat_id, None)
-            else:
-                if chat_id in GEN:
-                    GEN[chat_id]["design"] = d["key"]
-                    GEN[chat_id]["await_topic"] = True
-                await tg.send_message(chat_id, f"🎨 Dizayn: <b>{d['name']}</b>\n\nEndi taqdimot <b>mavzusini</b> "
-                                               "yozing (masalan: «Raqamli iqtisodiyot»).\n"
-                                               "Ixtiyoriy: «Amir Temur, 12 slayd».\n/bekor — bekor qilish.")
+            idx = int(parts[2]) % designs.count()
+            key = designs.keys()[idx]
+            m = designs.meta(key)
+            await tg.answer_callback(cq_id, f"✅ {m['name']}")
+            await _pick_design(tg, db, chat_id, key, m["name"])
         else:
             await tg.answer_callback(cq_id)
         return
