@@ -27,4 +27,5 @@ def build(deck: dict, bundle_id: str | None = None, language: str = "uz") -> byt
     palette = bundles.palette(bid) or {"bg": "FFFFFF", "fg": "111827", "accent": "2F6FED",
                                        "card_bg": "F2F4F7", "muted": "5B6472"}
     return pptx_v2.build(deck, palette, language=language,
-                         display_font=bundles.pptx_display_font(bid), design=b.get("design"))
+                         display_font=bundles.pptx_display_font(bid), design=b.get("design"),
+                         bundle_id=bid)

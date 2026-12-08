@@ -1327,7 +1327,8 @@ def _plate_for(layout: str, plates: Dict[str, str]) -> Optional[str]:
 
 
 def build(deck: dict, palette: Dict[str, str], language: str = "uz", display_font: str = "Arial",
-          design: Optional[Dict[str, str]] = None, plates: Optional[Dict[str, str]] = None) -> bytes:
+          design: Optional[Dict[str, str]] = None, plates: Optional[Dict[str, str]] = None,
+          bundle_id: Optional[str] = None) -> bytes:
     theme = Theme(palette, display_font, design)
     # kk/tg/ky readers get Russian captions (shared Cyrillic, widely read); tr gets English.
     labels = LABELS.get(language) or (LABELS["ru"] if language in ("kk", "tg", "ky") else LABELS["en"])
@@ -1362,6 +1363,18 @@ def build(deck: dict, palette: Dict[str, str], language: str = "uz", display_fon
                 log.info("pptx picture slide %d skipped: %s", idx + 1, exc)
         p = parse(raw)
         layout = layout_of(str(raw.get("layout") or ""), p, idx, total)
+        # Muqova (title): karusel preview'i bilan AYNAN bir renderer — to'liq-bleed
+        # jasur editorial cover (designs.cover_png). Mijoz tanlagan dizayn = fayl muqovasi.
+        if layout == "title" and bundle_id:
+            try:
+                from . import designs
+                png = designs.cover_png(bundle_id, p["title"] or deck_title, p["subtitle"], p["agenda"], total)
+                slide.shapes.add_picture(io.BytesIO(png), 0, 0, px(W), px(H))
+                if raw.get("notes"):
+                    slide.notes_slide.notes_text_frame.text = str(raw["notes"])[:8000]
+                continue
+            except Exception as exc:  # noqa: BLE001 — baka bo'lmasa, eski vektor muqovaga qaytadi
+                log.info("pptx bold cover %d fallback: %s", idx + 1, exc)
         # A background photo with the content on a panel (mirrors BackgroundLayer);
         # otherwise the textured ground goes under everything. A hero photo covers both.
         bg = next((i for i in p["images"] if i.get("background")), None)

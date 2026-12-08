@@ -1,12 +1,10 @@
 """Taqdimot dizaynlari karuseli — 26 mavzuga mos bundle ustida.
 
-Har bir dizayn `bundles` registridan keladi (palitra + shrift pari + `design`
-genlari). Karusel preview'i endi shunchaki qayta ranglangan bir xil shablon
-EMAS: har bundle o'z genlari bo'yicha HAQIQIY namuna muqova slayd sifatida
-chiziladi — cover uslubi, frame, texture foni, header/card urg'usi, display
-shriftga mos tipografika va `image` genига mos stilizatsiyalangan rasm bloki
-(sepia/duotone/tint/ink) + `piece` bezak motivi. Natija pptx_build.build(...)
-beradigan real .pptx ko'rinishiga mos keladi.
+Preview endi jasur, editorial/poster uslubidagi muqova: to'liq-bleed rang
+maydonlari va "foto" panellari, ulkan tipografika, yirik index raqamlar,
+badge'lar — "oq fon + bitta shape" EMAS. Har bundle o'z genlari (palitra,
+display shrift, cover, texture, image, piece) bo'yicha 6 arxetipdan biriga
+taqsimlanadi va pptx_v2 real .pptx cover'i shu ko'rinishga mos keladi.
 
 Preview'lar `data/previews/<id>@<VER>.png` da keshlanadi; VER o'zgarsa eski
 fayllar avtomatik tozalanadi.
@@ -14,6 +12,7 @@ fayllar avtomatik tozalanadi.
 from __future__ import annotations
 
 import logging
+import math
 from functools import lru_cache
 from pathlib import Path
 
@@ -25,13 +24,11 @@ PREVIEW_DIR = config.DATA_DIR / "previews"
 PREVIEW_DIR.mkdir(exist_ok=True)
 
 DEFAULT_KEY = "minimal"
+RENDER_VERSION = 4  # jasur editorial redizayn
 
-# Preview render uslubi o'zgarganda bu raqamni oshiring — eski keshlar tozalanadi.
-RENDER_VERSION = 3
-
-# 16:9 kanvas. Superselektsiya (sc) ingichka chiziqlarni tiniq qiladi.
 W, H = 960, 540
 SC = 2
+PAD = 56
 
 
 # ============================================================ registry fasad
@@ -81,7 +78,7 @@ def _is_light(c: tuple) -> bool:
 
 
 class Pal:
-    """Bundle palitra + genlaridan hosilangan ranglar (pptx_v2.Theme yengil varianti)."""
+    """Bundle palitra + genlaridan hosilangan ranglar."""
 
     def __init__(self, key: str):
         p = bundles.palette(key) or {}
@@ -95,7 +92,6 @@ class Pal:
         self.accent2 = _hex3(p["accent2"]) if p.get("accent2") else _mix(self.accent, self.fg, 0.45)
         self.border = _mix(self.card, self.fg, 0.20 if self.light else 0.16)
         self.on_accent = (11, 11, 15) if _is_light(self.accent) else (255, 255, 255)
-        # genlar
         self.texture = d.get("texture", "none")
         self.frame = d.get("frame", "none")
         self.image = d.get("image", "plain")
@@ -106,68 +102,75 @@ class Pal:
         self.piece = (bundles.get(key) or {}).get("piece", "flow")
         self.font = (bundles.get(key) or {}).get("fonts", {}).get("display", "Inter")
 
+    def dark_field(self) -> tuple[int, int, int]:
+        """Jasur hero uchun chuqur, qora-yaqin maydon rangi (har doim qorong'i)."""
+        cand = _mix(self.fg, (0, 0, 0), 0.12)
+        if _lum(cand) > 0.30:
+            cand = _mix(self.accent, (0, 0, 0), 0.70)
+        if _lum(cand) > 0.30:
+            cand = (14, 16, 22)
+        return cand
+
+    def title_on_dark(self) -> tuple[int, int, int]:
+        """Qorong'i fonda o'qiladigan, lekin vivid accent sarlavha rangi."""
+        if _lum(self.accent) < 0.5:
+            return _mix(self.accent, (255, 255, 255), 0.5)
+        return _mix(self.accent, (255, 255, 255), 0.12)
+
+    def photo_tone(self) -> str:
+        return {"sepia": "sepia", "ink": "ink", "duotone": "duotone", "tint": "duotone"}.get(self.image, "duotone")
+
 
 # ============================================================ fonts
 _FONT_DIRS = (
-    "/System/Library/Fonts/Supplemental/",
-    "/System/Library/Fonts/",
-    "/Library/Fonts/",
-    "/usr/share/fonts/truetype/dejavu/",
-    "/usr/share/fonts/truetype/liberation/",
+    "/System/Library/Fonts/Supplemental/", "/System/Library/Fonts/", "/Library/Fonts/",
+    "/usr/share/fonts/truetype/dejavu/", "/usr/share/fonts/truetype/liberation/",
 )
-
-# Bundle display shrifti -> xarakteriga mos haqiqiy shrift fayllari (birinchi topilgani).
+# "fayl" yoki "fayl:index" (TTC ichidagi bold yuzni tanlash uchun).
 _FONT_MAP = {
     "Source Serif 4": ["Georgia Bold.ttf", "Georgia.ttf", "DejaVuSerif-Bold.ttf"],
-    "Lora": ["PTSerif.ttc", "Georgia.ttf", "DejaVuSerif.ttf"],
-    "Spectral": ["Iowan Old Style.ttc", "Charter.ttc", "Georgia.ttf"],
-    "Alegreya": ["Charter.ttc", "PTSerif.ttc", "Georgia.ttf"],
-    "EB Garamond": ["Cochin.ttc", "Hoefler Text.ttc", "Baskerville.ttc"],
-    "Cormorant Garamond": ["Didot.ttc", "Hoefler Text.ttc", "Baskerville.ttc"],
-    "Inter": ["HelveticaNeue.ttc", "Helvetica.ttc", "DejaVuSans-Bold.ttf"],
-    "IBM Plex Sans": ["Helvetica.ttc", "HelveticaNeue.ttc", "DejaVuSans.ttf"],
-    "Commissioner": ["GillSans.ttc", "HelveticaNeue.ttc", "DejaVuSans.ttf"],
-    "Onest": ["HelveticaNeue.ttc", "Helvetica.ttc", "DejaVuSans.ttf"],
-    "Nunito": ["GillSans.ttc", "HelveticaNeue.ttc", "DejaVuSans.ttf"],
-    "Montserrat": ["Futura.ttc", "GillSans.ttc", "DejaVuSans-Bold.ttf"],
+    "Lora": ["PTSerif.ttc:1", "PTSerif.ttc", "Georgia Bold.ttf", "DejaVuSerif-Bold.ttf"],
+    "Spectral": ["Iowan Old Style.ttc:1", "Charter.ttc:1", "Georgia Bold.ttf"],
+    "Alegreya": ["Charter.ttc:1", "PTSerif.ttc:1", "Georgia Bold.ttf"],
+    "EB Garamond": ["Cochin.ttc:1", "Hoefler Text.ttc:1", "Baskerville.ttc:1"],
+    "Cormorant Garamond": ["Didot.ttc:1", "Hoefler Text.ttc:1", "Baskerville.ttc:1"],
+    "Inter": ["HelveticaNeue.ttc:1", "Arial Bold.ttf", "DejaVuSans-Bold.ttf"],
+    "IBM Plex Sans": ["Helvetica.ttc:1", "Arial Bold.ttf", "DejaVuSans-Bold.ttf"],
+    "Commissioner": ["GillSans.ttc:1", "HelveticaNeue.ttc:1", "Arial Bold.ttf"],
+    "Onest": ["HelveticaNeue.ttc:1", "Arial Bold.ttf", "DejaVuSans-Bold.ttf"],
+    "Nunito": ["Avenir Next.ttc", "GillSans.ttc:1", "Arial Bold.ttf"],
+    "Montserrat": ["Avenir Next.ttc", "Futura.ttc", "Arial Bold.ttf"],
     "Oswald": ["Impact.ttf", "Futura.ttc", "DejaVuSans-Bold.ttf"],
-    "Playpen Sans": ["Bradley Hand Bold.ttf", "Chalkboard.ttc", "DejaVuSans.ttf"],
+    "Playpen Sans": ["Bradley Hand Bold.ttf", "Chalkboard.ttc:1", "DejaVuSans-Bold.ttf"],
 }
 _SANS = ["HelveticaNeue.ttc", "Helvetica.ttc", "Arial.ttf", "DejaVuSans.ttf"]
-_SANS_BOLD = ["Arial Bold.ttf", "HelveticaNeue.ttc", "Helvetica.ttc", "DejaVuSans-Bold.ttf"]
+_SANS_BOLD = ["HelveticaNeue.ttc:1", "Arial Bold.ttf", "Helvetica.ttc:1", "DejaVuSans-Bold.ttf"]
 _MONO = ["Menlo.ttc", "Andale Mono.ttf", "Courier New.ttf", "Courier.ttc", "DejaVuSansMono.ttf"]
 
 
-@lru_cache(maxsize=256)
+@lru_cache(maxsize=512)
 def _load(names: tuple, size: int):
     from PIL import ImageFont
     for base in _FONT_DIRS:
-        for name in names:
+        for spec in names:
+            name, _, idx = spec.partition(":")
             try:
-                return ImageFont.truetype(base + name, size)
-            except OSError:
+                return ImageFont.truetype(base + name, size, index=int(idx) if idx else 0)
+            except (OSError, ValueError):
                 continue
     return ImageFont.load_default()
 
 
 def _display_font(pal: "Pal", size: int):
-    return _load(tuple(_FONT_MAP.get(pal.font, _SANS_BOLD)), size)
+    return _load(tuple(_FONT_MAP.get(pal.font, _SANS_BOLD)), int(size))
 
 
 def _sans(size: int, bold: bool = False):
-    return _load(tuple(_SANS_BOLD if bold else _SANS), size)
+    return _load(tuple(_SANS_BOLD if bold else _SANS), int(size))
 
 
 def _mono(size: int):
-    return _load(tuple(_MONO), size)
-
-
-def _is_serif(pal: "Pal") -> bool:
-    return pal.font in ("Source Serif 4", "Lora", "Spectral", "Alegreya", "EB Garamond", "Cormorant Garamond")
-
-
-def _is_hand(pal: "Pal") -> bool:
-    return pal.font == "Playpen Sans"
+    return _load(tuple(_MONO), int(size))
 
 
 # ============================================================ text utils
@@ -187,13 +190,40 @@ def _wrap(draw, text: str, font, max_w: int) -> list[str]:
     return lines
 
 
-def _text(draw, xy, text, font, fill, *, max_w=None, anchor="la"):
-    draw.text(xy, text, font=font, fill=fill, anchor=anchor)
+def _fit_font(pal, draw, text, max_w, start, min_size, display=True):
+    """Bir qatorga sig'adigan eng katta shrift (ulkan sarlavhalar uchun)."""
+    size = start
+    while size > min_size:
+        f = _display_font(pal, size * SC) if display else _sans(size * SC, True)
+        if draw.textlength(text, font=f) <= max_w * SC:
+            return f, size
+        size -= 3
+    return (_display_font(pal, min_size * SC) if display else _sans(min_size * SC, True)), min_size
+
+
+def _title(dr, pal, text, x, y, w, start, color, *, lh=0.94, maxlines=3, min_size=34):
+    """Ulkan sarlavha — avtomatik o'lcham + o'rash."""
+    f, size = _fit_font(pal, dr, (text or "")[:40], w, start, min_size)
+    lines = _wrap(dr, text, f, int(w * SC))
+    if len(lines) > maxlines:
+        f, size = _fit_font(pal, dr, text, w, start, min_size)
+        lines = _wrap(dr, text, f, int(w * SC))[:maxlines]
+    asc = f.getbbox("Ag")[3] / SC
+    for i, ln in enumerate(lines[:maxlines]):
+        dr.text((x * SC, (y + i * asc * lh) * SC), ln, font=f, fill=color + (255,))
+    return y + len(lines[:maxlines]) * asc * lh
+
+
+def _kicker(dr, text, x, y, color, size=14):
+    dr.text((x * SC, y * SC), (text or "").upper()[:40], font=_mono(size * SC), fill=color + (255,))
+
+
+def _plan() -> list[str]:
+    return ["Kirish va maqsad", "Asosiy tahlil", "Natija va xulosa"]
 
 
 # ============================================================ texture ground
 def _texture_layer(pal: "Pal"):
-    """design.texture ni yarim-shaffof qatlam sifatida chizadi (pptx_v2 _texture_png yengil varianti)."""
     from PIL import Image, ImageDraw
     name = pal.texture
     im = Image.new("RGBA", (W * SC, H * SC), (0, 0, 0, 0))
@@ -218,8 +248,7 @@ def _texture_layer(pal: "Pal"):
             for y in range(0, H * SC + 1, step * SC):
                 dr.line([(0, y), (W * SC, y)], fill=color, width=w)
         else:
-            gap = step * SC
-            for off in range(-H * SC, W * SC, gap):
+            for off in range(-H * SC, W * SC, step * SC):
                 dr.line([(off, 0), (off + H * SC * diag, H * SC)], fill=color, width=w)
 
     if name == "engrave":
@@ -273,8 +302,6 @@ def _texture_layer(pal: "Pal"):
 
 # ============================================================ piece motif
 def _piece_motif(dr, box, pal: "Pal", col, alpha=0.9):
-    """design piece bezak motivini rasm bloki ichiga chizadi (soddalashtirilgan vektor)."""
-    import math
     x0, y0, x1, y1 = box
     bw, bh = x1 - x0, y1 - y0
     cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
@@ -314,7 +341,7 @@ def _piece_motif(dr, box, pal: "Pal", col, alpha=0.9):
     elif p == "terrazzo":
         import random
         rnd = random.Random(11)
-        for _ in range(14):
+        for _ in range(16):
             px = x0 + rnd.random() * bw
             py = y0 + rnd.random() * bh
             r = rnd.uniform(3, 9) * SC
@@ -322,8 +349,7 @@ def _piece_motif(dr, box, pal: "Pal", col, alpha=0.9):
     elif p == "strata":
         for i in range(6):
             yy = y0 + bh * (i + 1) / 7
-            amp = bh * 0.04
-            pts = [(x0 + t / 40 * bw, yy + math.sin(t / 6 + i) * amp) for t in range(41)]
+            pts = [(x0 + t / 40 * bw, yy + math.sin(t / 6 + i) * bh * 0.04) for t in range(41)]
             dr.line(pts, fill=(c if i % 2 == 0 else c2), width=max(1, int(1.6 * SC)))
     elif p == "contour":
         for i in range(6):
@@ -350,64 +376,155 @@ def _piece_motif(dr, box, pal: "Pal", col, alpha=0.9):
         dr.line(pts2, fill=c2, width=max(1, int(1.8 * SC)))
 
 
-# ============================================================ image block
-def _image_block(dr, box, pal: "Pal"):
-    """design.image genига mos stilizatsiyalangan "foto" bloki (X qutisi o'rniga).
+# ============================================================ full-bleed photo
+def _photo(base, rect, pal: "Pal", tone: str = "", motif_alpha: float = 0.9):
+    """To'liq-bleed "foto" paneli: duotone/sepia/ink gradient + yirik piece motivi + vignette.
 
-    Treatment tonlari pptx_v2 _treat_image mantig'iga mos: sepia/duotone/tint/ink/plain.
-    Ichida piece motivi chiziladi — shunda blok real rasmdek, lekin dizaynni ko'rsatadi."""
-    from PIL import Image, ImageDraw
-    x0, y0, x1, y1 = [int(v * SC) for v in box]
+    pptx_v2 ham aynan shu PNG panelini baka qiladi (hero rasm topilmasa), shunda
+    preview real .pptx ga mos tushadi."""
+    from PIL import Image, ImageDraw, ImageFilter
+    tone = tone or pal.photo_tone()
+    x0, y0, x1, y1 = [int(v * SC) for v in rect]
     bw, bh = x1 - x0, y1 - y0
-    if bw <= 0 or bh <= 0:
+    if bw <= 2 or bh <= 2:
         return
-    treat = pal.image
-
-    # tonal juftlik (yuqori -> past gradient)
-    if treat == "sepia":
-        top = _mix(pal.card, (112, 74, 38), 0.55)
-        bot = _mix(pal.fg, (60, 38, 18), 0.4)
-        motif = _mix((232, 205, 160), pal.accent, 0.3)
-    elif treat == "duotone":
-        top = _mix(pal.accent, pal.bg, 0.30) if pal.light else _mix(pal.accent, pal.fg, 0.25)
-        bot = _mix(pal.accent, pal.fg, 0.55) if pal.light else pal.bg
-        motif = pal.bg if pal.light else _mix(pal.accent, pal.bg, 0.6)
-    elif treat == "tint":
-        top = _mix(pal.card, pal.accent, 0.14)
-        bot = _mix(pal.muted, pal.fg, 0.30)
-        motif = pal.accent
-    elif treat == "ink":
-        top = pal.bg
-        bot = _mix(pal.bg, pal.fg, 0.12)
-        motif = pal.fg
-    else:  # plain
-        top = pal.card
-        bot = _mix(pal.card, pal.bg, 0.55)
-        motif = _mix(pal.accent, pal.card, 0.35)
-
+    if tone == "sepia":
+        top = _mix(pal.card, (120, 80, 42), 0.6)
+        bot = _mix(pal.fg, (54, 32, 14), 0.5)
+        motif = _mix((235, 208, 162), pal.accent, 0.35)
+    elif tone == "accent":
+        top = _mix(pal.accent, (255, 255, 255), 0.12)
+        bot = _mix(pal.accent, (0, 0, 0), 0.45)
+        motif = _mix(pal.accent, (255, 255, 255), 0.6)
+    elif tone == "ink":
+        top = _mix(pal.fg, pal.bg, 0.08)
+        bot = pal.fg
+        motif = _mix(pal.bg, pal.accent, 0.4)
+    else:  # duotone
+        top = _mix(pal.accent, pal.bg, 0.30) if pal.light else _mix(pal.accent, pal.fg, 0.30)
+        bot = _mix(pal.accent, (0, 0, 0), 0.55)
+        motif = _mix(pal.accent, (255, 255, 255), 0.55)
     panel = Image.new("RGB", (bw, bh), top)
     pd = ImageDraw.Draw(panel)
     for yy in range(bh):
-        t = yy / max(1, bh - 1)
-        pd.line([(0, yy), (bw, yy)], fill=_mix(top, bot, t))
-    # motif
-    _piece_motif(pd, (0, 0, bw, bh), pal, motif, alpha=0.85 if treat != "ink" else 0.6)
-
-    # yumaloq burchak maskasi (card uslubiga qarab radius)
-    rad = {"soft": 18, "outline": 10, "accent_top": 14, "numbered": 14, "sketch": 6}.get(pal.card_style, 16) * SC
-    mask = Image.new("L", (bw, bh), 0)
-    ImageDraw.Draw(mask).rounded_rectangle([0, 0, bw - 1, bh - 1], radius=rad, fill=255)
-    dr._image.paste(panel, (x0, y0), mask)  # type: ignore[attr-defined]
-
-    # frame / card urg'usi
-    if pal.card_style == "accent_top":
-        dr.rounded_rectangle([x0, y0, x1, y0 + 6 * SC], radius=rad, fill=pal.accent + (255,))
-    outline = pal.accent if treat in ("plain",) else _mix(pal.fg, pal.bg, 0.25)
-    dr.rounded_rectangle([x0, y0, x1 - 1, y1 - 1], radius=rad, outline=outline + (210,),
-                         width=max(1, int((1.4 if pal.card_style == "outline" else 1) * SC)))
+        pd.line([(0, yy), (bw, yy)], fill=_mix(top, bot, yy / max(1, bh - 1)))
+    _piece_motif(pd, (bw * 0.08, bh * 0.08, bw * 0.92, bh * 0.92), pal, motif, alpha=motif_alpha)
+    vig = Image.new("L", (bw, bh), 0)
+    ImageDraw.Draw(vig).rectangle([0, 0, bw, bh], outline=255, width=int(min(bw, bh) * 0.12))
+    panel = Image.composite(Image.new("RGB", (bw, bh), bot), panel, vig.filter(ImageFilter.GaussianBlur(bw * 0.04)))
+    base.paste(panel, (x0, y0))
 
 
-# ============================================================ frame
+# ============================================================ archetypes
+def _statement(dr, base, pal, title, subtitle, agenda, lab):
+    """Dark hero: ulkan accent sarlavha + o'ngda to'liq-bleed foto + yirik index."""
+    deep = pal.dark_field()
+    dr.rectangle([0, 0, W * SC, H * SC], fill=deep + (255,))
+    _photo(base, (W * 0.60, 0, W, H), pal)
+    dr.text((PAD * SC, (PAD - 24) * SC), lab["index"], font=_display_font(pal, 150 * SC),
+            fill=_mix(deep, pal.accent, 0.32) + (255,))
+    _kicker(dr, (subtitle or "namuna"), PAD, H * 0.46, _mix(pal.accent, (255, 255, 255), 0.25))
+    _title(dr, pal, title, PAD - 4, H * 0.50, W * 0.54, 80, pal.title_on_dark(), maxlines=2, min_size=40)
+    dr.rectangle([PAD * SC, (H - 70) * SC, (PAD + 70) * SC, (H - 66) * SC], fill=pal.accent + (255,))
+    _kicker(dr, lab["foot"], PAD, H - 56, (188, 190, 196), size=12)
+
+
+def _editorial(dr, base, pal, title, subtitle, agenda, lab):
+    """Light editorial: rule + kicker/index + ulkan serif sarlavha + foto band + reja."""
+    dr.rectangle([0, 0, W * SC, H * SC], fill=pal.bg + (255,))
+    dr.rectangle([PAD * SC, PAD * SC, (W - PAD) * SC, (PAD + 2) * SC], fill=pal.fg + (255,))
+    _kicker(dr, (subtitle or "namuna slayd"), PAD, PAD + 12, pal.muted)
+    dr.text(((W - PAD - 80) * SC, (PAD + 10) * SC), lab["count"], font=_mono(14 * SC), fill=pal.accent + (255,))
+    _title(dr, pal, title, PAD, PAD + 58, W * 0.56, 78, pal.fg, maxlines=2, min_size=40)
+    _photo(base, (W * 0.58, PAD + 52, W, H * 0.74), pal)
+    nf = _mono(14 * SC)
+    yf = _sans(16 * SC)
+    for i, it in enumerate((agenda or _plan())[:3]):
+        yy = H - 150 + i * 36
+        dr.text((PAD * SC, yy * SC), f"{i + 1:02d}", font=nf, fill=pal.accent + (255,))
+        dr.text(((PAD + 34) * SC, yy * SC), (it or "")[:40], font=yf, fill=pal.fg + (255,))
+
+
+def _field_split(dr, base, pal, title, subtitle, agenda, lab):
+    """Rang-maydon split: chapda to'liq accent maydon + on-accent sarlavha, o'ngda foto."""
+    fw = int(W * 0.46)
+    dr.rectangle([0, 0, fw * SC, H * SC], fill=pal.accent + (255,))
+    _photo(base, (fw, 0, W, H), pal)
+    on = pal.on_accent
+    _kicker(dr, (subtitle or "namuna"), PAD, PAD + 8, _mix(on, pal.accent, 0.25))
+    dr.rectangle([PAD * SC, (PAD + 36) * SC, (PAD + 54) * SC, (PAD + 40) * SC], fill=on + (255,))
+    _title(dr, pal, title, PAD, H * 0.40, fw - PAD - 16, 66, on, maxlines=3, min_size=34)
+    dr.text((PAD * SC, (H - 54) * SC), lab["foot"], font=_mono(13 * SC),
+            fill=_mix(on, pal.accent, 0.3) + (255,))
+
+
+def _masthead(dr, base, pal, title, subtitle, agenda, lab):
+    """Masthead band: tepa 44% accent + ulkan sarlavha, pastda foto + raqam badge."""
+    bh = int(H * 0.44)
+    dr.rectangle([0, 0, W * SC, bh * SC], fill=pal.accent + (255,))
+    _photo(base, (0, bh, W, H), pal)
+    on = pal.on_accent
+    _kicker(dr, (subtitle or "namuna"), PAD, PAD - 6, _mix(on, pal.accent, 0.25))
+    _title(dr, pal, title, PAD, PAD + 16, W - 2 * PAD, 74, on, maxlines=2, min_size=40)
+    bw2 = 150
+    dr.rectangle([(W - PAD - bw2) * SC, (bh - 44) * SC, (W - PAD) * SC, (bh + 44) * SC], fill=pal.bg + (255,))
+    dr.text(((W - PAD - bw2 + 18) * SC, (bh - 34) * SC), lab["badge_num"],
+            font=_display_font(pal, 52 * SC), fill=pal.fg + (255,))
+    dr.text(((W - PAD - bw2 + 18) * SC, (bh + 20) * SC), lab["badge_txt"], font=_mono(12 * SC), fill=pal.muted + (255,))
+
+
+def _monument(dr, base, pal, title, subtitle, agenda, lab):
+    """Monument center: to'liq-bleed xira foto fon + markazda ulkan sarlavha, ikki rule."""
+    dr.rectangle([0, 0, W * SC, H * SC], fill=pal.bg + (255,))
+    _photo(base, (0, 0, W, H), pal, motif_alpha=0.6)
+    panel = base.crop((int(W * 0.10 * SC), int(H * 0.24 * SC), int(W * 0.90 * SC), int(H * 0.76 * SC)))
+    from PIL import Image
+    tint = Image.new("RGB", panel.size, pal.bg)
+    panel = Image.blend(panel, tint, 0.82)
+    base.paste(panel, (int(W * 0.10 * SC), int(H * 0.24 * SC)))
+    dr.line([((W / 2 - 42) * SC, (H * 0.30) * SC), ((W / 2 + 42) * SC, (H * 0.30) * SC)],
+            fill=pal.accent + (255,), width=3 * SC)
+    f, size = _fit_font(pal, dr, (title or "")[:30], W * 0.70, 62, 36)
+    lines = _wrap(dr, title, f, int(W * 0.68 * SC))[:2]
+    asc = f.getbbox("Ag")[3] / SC
+    y = H * 0.37
+    for ln in lines:
+        tw = dr.textlength(ln, font=f)
+        dr.text(((W / 2) * SC - tw / 2, y * SC), ln, font=f, fill=pal.fg + (255,))
+        y += asc * 0.98
+    sf = _sans(17 * SC)
+    sub = (subtitle or "")[:48]
+    tw = dr.textlength(sub, font=sf)
+    dr.text(((W / 2) * SC - tw / 2, (y + 10) * SC), sub, font=sf, fill=pal.muted + (255,))
+    _kicker(dr, lab["mono_tag"], W / 2 - 40, H * 0.68, pal.accent, size=12)
+
+
+def _poster(dr, base, pal, title, subtitle, agenda, lab):
+    """Poster: ulkan sarlavha tepada + katta watermark index + pastki-o'ngda foto."""
+    dr.rectangle([0, 0, W * SC, H * SC], fill=pal.bg + (255,))
+    dr.text(((W - 300) * SC, (H - 300) * SC), lab["index"], font=_display_font(pal, 230 * SC),
+            fill=_mix(pal.bg, pal.fg, 0.08) + (255,))
+    _photo(base, (W * 0.52, H * 0.46, W, H), pal)
+    dr.rectangle([PAD * SC, (PAD + 6) * SC, (PAD + 120) * SC, (PAD + 14) * SC], fill=pal.accent + (255,))
+    _title(dr, pal, title, PAD, PAD + 28, W * 0.72, 94, pal.fg, maxlines=2, min_size=44)
+    _kicker(dr, (subtitle or ""), PAD, H * 0.42, pal.muted)
+    dr.text((PAD * SC, (H - 52) * SC), lab["foot"], font=_mono(13 * SC), fill=pal.muted + (255,))
+
+
+# cover gen -> arxetip
+_ARCH = {
+    "dark_panel": _statement, "spot": _statement,
+    "editorial": _editorial,
+    "split": _field_split, "panel": _field_split,
+    "band": _masthead,
+    "center": _monument,
+    "poster": _poster, "plain": _poster,
+}
+# qaysi arxetiplar ustiga tekstura/ramka yarashadi (light paper covers)
+_PAPER_ARCH = {_editorial, _monument, _poster}
+
+
+# ============================================================ frame (paper covers)
 def _frame_layer(dr, pal: "Pal"):
     style = pal.frame
     if style == "none":
@@ -421,169 +538,65 @@ def _frame_layer(dr, pal: "Pal"):
         dr.rectangle([7 * s, 7 * s, (W - 7) * s, (H - 7) * s], outline=rim + (255,), width=int(10 * s))
         dr.rectangle([14 * s, 14 * s, (W - 14) * s, (H - 14) * s], outline=edge + (255,), width=max(1, int(s)))
     elif style == "inset":
-        dr.rounded_rectangle([30 * s, 30 * s, (W - 30) * s, (H - 30) * s], radius=4 * s,
-                             outline=col, width=max(1, int(s)))
+        dr.rounded_rectangle([30 * s, 30 * s, (W - 30) * s, (H - 30) * s], radius=4 * s, outline=col, width=max(1, int(s)))
     else:  # double
         dr.rectangle([26 * s, 26 * s, (W - 26) * s, (H - 26) * s], outline=col, width=max(1, int(s)))
-        inner = _mix(pal.bg, pal.fg, 0.1) + (255,)
-        dr.rectangle([32 * s, 32 * s, (W - 32) * s, (H - 32) * s], outline=inner, width=max(1, int(0.8 * s)))
-
-
-# ============================================================ cover layouts
-def _agenda(dr, pal: "Pal", items, x, y, step=52):
-    """Reja qatorlari — header genига qarab raqam/eyebrow/rail uslubida."""
-    num_font = _mono(int(15 * SC))
-    body_font = _sans(int(16 * SC))
-    for i, it in enumerate(items[:3]):
-        yy = y + i * step
-        if pal.header == "rail":
-            dr.rectangle([(x - 14) * SC, yy * SC, (x - 10) * SC, (yy + 30) * SC], fill=pal.accent + (255,))
-        if pal.header in ("eyebrow", "split"):
-            _text(dr, ((x) * SC, yy * SC), f"{i + 1:02d}", num_font, pal.accent + (255,))
-            tx = x + 34
-        else:
-            dr.ellipse([x * SC, yy * SC, (x + 24) * SC, (yy + 24) * SC], fill=pal.accent + (255,))
-            _text(dr, ((x + 7) * SC, (yy + 3) * SC), f"{i + 1}", _mono(int(14 * SC)), pal.on_accent + (255,))
-            tx = x + 36
-        _text(dr, (tx * SC, (yy + 1) * SC), it, body_font, pal.fg + (255,))
-
-
-def _draw_cover(dr, pal: "Pal", name: str, blurb: str):
-    """Muqova slaydini cover genига qarab chizadi (pptx_v2 title_slide'ga mos)."""
-    cover = pal.cover
-    title = name
-    sub = (blurb or "Taqdimot dizayni")[:46]
-    meta_line = "Namuna slayd · OsonSlayd"
-    count = f"26 {''}dizayn"
-    acc = pal.accent + (255,)
-    fg = pal.fg + (255,)
-    muted = pal.muted + (255,)
-    big = _display_font(pal, int(58 * SC))
-    med = _display_font(pal, int(44 * SC))
-    sub_font = _sans(int(19 * SC))
-    meta_font = _sans(int(14 * SC))
-    cnt_font = _mono(int(15 * SC))
-
-    def title_block(x, y, w, font, color=fg, center=False, light_on_dark=False):
-        lines = _wrap(dr, title, font, int(w * SC))[:2]
-        asc = font.getbbox("Ag")[3]
-        for i, ln in enumerate(lines):
-            if center:
-                tw = dr.textlength(ln, font=font)
-                dr.text(((x + w / 2) * SC - tw / 2, (y + i * (asc / SC + 6)) * SC), ln, font=font, fill=color)
-            else:
-                dr.text((x * SC, (y + i * (asc / SC + 6)) * SC), ln, font=font, fill=color)
-        return y + len(lines) * (asc / SC + 6)
-
-    # --- cover branches ---
-    if cover == "dark_panel":
-        deep = _mix(pal.accent, (0, 0, 0), 0.62)
-        pw = int(W * 0.52)
-        dr.rectangle([0, 0, pw * SC, H * SC], fill=deep + (255,))
-        yb = title_block(44, 150, 0.40 * W, big, color=(255, 255, 255, 255))
-        dr.rectangle([44 * SC, (yb + 14) * SC, (44 + 70) * SC, (yb + 19) * SC], fill=acc)
-        _text(dr, (44 * SC, (yb + 34) * SC), sub, sub_font, (219, 219, 219, 255), max_w=int((0.40 * W) * SC))
-        _image_block(dr, (pw + 28, 120, W - 44, H - 90), pal)
-        _text(dr, ((pw + 40) * SC, (H - 54) * SC), meta_line, meta_font, muted)
-        return
-    if cover == "split":
-        bw = int(W * 0.38)
-        _image_block(dr, (0, 0, bw, H), pal)
-        x = bw + 56
-        yb = title_block(x, 170, W - x - 44, med)
-        _text(dr, (x * SC, (yb + 18) * SC), sub, sub_font, muted)
-        _text(dr, (x * SC, (H - 54) * SC), meta_line, meta_font, muted)
-        _text(dr, ((W - 150) * SC, (H - 54) * SC), count, cnt_font, muted)
-        return
-    if cover == "band":
-        bh = 150
-        dr.rectangle([0, 0, W * SC, bh * SC], fill=acc)
-        title_block(48, 40, W - 96, med, color=pal.on_accent + (255,))
-        _image_block(dr, (W * 0.52, bh + 26, W - 44, H - 44), pal)
-        _agenda(dr, pal, _plan_items(), 56, bh + 50)
-        _text(dr, ((W - 150) * SC, (H - 46) * SC), count, cnt_font, muted)
-        return
-    if cover == "poster":
-        dr.rectangle([48 * SC, 60 * SC, (48 + 120) * SC, 68 * SC], fill=acc)
-        yb = title_block(48, 92, W - 96, _display_font(pal, int(66 * SC)))
-        _text(dr, (48 * SC, (yb + 16) * SC), sub, sub_font, muted)
-        _image_block(dr, (W * 0.5, H * 0.52, W - 44, H - 44), pal)
-        _text(dr, (48 * SC, (H - 46) * SC), meta_line, meta_font, muted)
-        return
-    if cover == "editorial":
-        dr.rectangle([48 * SC, 48 * SC, (W - 48) * SC, 50 * SC], fill=fg)
-        _text(dr, (48 * SC, 62 * SC), meta_line, meta_font, muted)
-        _text(dr, ((W - 190) * SC, 62 * SC), count, cnt_font, acc)
-        yb = title_block(48, 150, W * 0.56, _display_font(pal, int(60 * SC)))
-        _text(dr, (48 * SC, (yb + 16) * SC), sub, sub_font, muted)
-        _image_block(dr, (W * 0.60, 150, W - 48, H - 130), pal)
-        _agenda(dr, pal, _plan_items(), 56, H - 160, step=44)
-        return
-    if cover == "spot":
-        _image_block(dr, (0, 0, W, H), pal)
-        # markazda och panel + sarlavha
-        dr.rounded_rectangle([W * 0.14 * SC, H * 0.30 * SC, W * 0.86 * SC, H * 0.72 * SC],
-                             radius=20 * SC, fill=pal.bg + (235,))
-        yb = title_block(W * 0.14 + 20, H * 0.36, W * 0.72 - 40, med, center=True)
-        dr.rectangle([(W / 2 - 36) * SC, (yb + 10) * SC, (W / 2 + 36) * SC, (yb + 14) * SC], fill=acc)
-        tw = dr.textlength(sub, font=sub_font)
-        dr.text(((W / 2) * SC - tw / 2, (yb + 26) * SC), sub, font=sub_font, fill=muted)
-        return
-    if cover == "center":
-        if pal.ink == "none":
-            dr.rectangle([(W / 2 - 60) * SC, 150 * SC, (W / 2 + 60) * SC, 152 * SC], fill=acc)
-        yb = title_block(W * 0.14, 180, W * 0.72, med, center=True)
-        dr.rectangle([(W / 2 - 60) * SC, (yb + 12) * SC, (W / 2 + 60) * SC, (yb + 15) * SC], fill=acc)
-        tw = dr.textlength(sub, font=sub_font)
-        dr.text(((W / 2) * SC - tw / 2, (yb + 28) * SC), sub, font=sub_font, fill=muted)
-        _image_block(dr, (W * 0.30, yb + 68, W * 0.70, H - 56), pal)
-        return
-    if cover == "panel":
-        dr.rectangle([0, 0, 10 * SC, H * SC], fill=acc)
-        yb = title_block(48, 120, W * 0.52, big)
-        dr.rectangle([48 * SC, (yb + 14) * SC, (48 + 64) * SC, (yb + 19) * SC], fill=acc)
-        _text(dr, (48 * SC, (yb + 34) * SC), sub, sub_font, muted)
-        _image_block(dr, (W * 0.56, 110, W - 44, H - 70), pal)
-        _agenda(dr, pal, _plan_items(), 56, yb + 78)
-        return
-    # plain (default)
-    if pal.ink == "none":
-        dr.rectangle([48 * SC, 130 * SC, (48 + 64) * SC, 134 * SC], fill=acc)
-    yb = title_block(48, 148, W * 0.54, big)
-    if pal.ink != "none":
-        dr.rectangle([48 * SC, (yb + 10) * SC, min((48 + 320), W * 0.54 + 48) * SC, (yb + 13) * SC], fill=acc)
-    _text(dr, (48 * SC, (yb + 22) * SC), sub, sub_font, muted)
-    _image_block(dr, (W * 0.58, 130, W - 44, H - 60), pal)
-    _agenda(dr, pal, _plan_items(), 56, yb + 70)
-    _text(dr, ((W - 150) * SC, (H - 46) * SC), count, cnt_font, muted)
-
-
-def _plan_items() -> list[str]:
-    return ["Kirish va maqsad", "Asosiy tahlil", "Xulosa"]
+        dr.rectangle([32 * s, 32 * s, (W - 32) * s, (H - 32) * s],
+                     outline=_mix(pal.bg, pal.fg, 0.1) + (255,), width=max(1, int(0.8 * s)))
 
 
 # ============================================================ compose
-def _render_preview(key: str, path: Path) -> None:
+def archetype_of(key: str):
+    """Shu bundle qaysi cover arxetipiga tushishini qaytaradi (pptx_v2 ham ishlatadi)."""
+    return _ARCH.get((bundles.get(key) or {}).get("design", {}).get("cover", "plain"), _poster)
+
+
+_PREVIEW_LAB = {"index": "01", "count": "01 / 26", "badge_num": "26", "badge_txt": "DIZAYN",
+                "foot": "OsonSlayd · 26 dizayn", "mono_tag": "OsonSlayd"}
+
+
+def _compose(key: str, title: str, subtitle: str, agenda, lab: dict):
+    """Muqovani to'liq-o'lchamda (W*SC × H*SC) chizadi — preview ham, pptx ham shuni ishlatadi."""
     from PIL import Image, ImageDraw
     pal = Pal(key)
-    base = Image.new("RGBA", (W * SC, H * SC), pal.bg + (255,))
-    # 1) texture ground
-    base = Image.alpha_composite(base, _texture_layer(pal))
-    dr = ImageDraw.Draw(base)
-    dr._image = base  # type: ignore[attr-defined]  # _image_block paste uchun
-    # 2) cover (sarlavha + rasm bloki + reja)
+    fn = archetype_of(key)
+    base = Image.new("RGB", (W * SC, H * SC), pal.bg)
+    if fn in _PAPER_ARCH and pal.texture != "none":
+        base = Image.alpha_composite(base.convert("RGBA"), _texture_layer(pal)).convert("RGB")
+    dr = ImageDraw.Draw(base, "RGBA")
+    fn(dr, base, pal, title or "Taqdimot", subtitle or "", agenda, lab)
+    if fn in _PAPER_ARCH:
+        _frame_layer(dr, pal)
+    return base
+
+
+def cover_png(key: str, title: str, subtitle: str = "", agenda=None, total: int | None = None) -> bytes:
+    """Real .pptx muqovasi uchun PNG (1920×1080) — karusel preview'i bilan AYNAN bir renderer.
+
+    Shu funksiyani pptx_v2 muqova slaydiga to'liq-bleed rasm sifatida qo'yadi, demak
+    mijoz karuselda ko'rgan dizayn va yuklab olgan fayl muqovasi bir xil bo'ladi."""
+    import io
+    n = int(total or 0)
+    lab = {"index": "01",
+           "count": f"01 / {n:02d}" if n else "01",
+           "badge_num": f"{n:02d}" if n else "01",
+           "badge_txt": "SLAYD",
+           "foot": (subtitle or "OsonSlayd")[:48],
+           "mono_tag": (subtitle or "")[:28]}
+    buf = io.BytesIO()
+    _compose(key if bundles.is_known(key) else DEFAULT_KEY, title, subtitle, agenda, lab).save(buf, "PNG")
+    return buf.getvalue()
+
+
+def _render_preview(key: str, path: Path) -> None:
+    from PIL import Image
     b = bundles.get(key) or {}
-    _draw_cover(dr, pal, b.get("name", "Dizayn"), b.get("blurb") or "")
-    # 3) frame
-    _frame_layer(dr, pal)
-    # downscale -> tiniq
-    out = base.convert("RGB").resize((W, H), Image.LANCZOS)
-    out.save(path, "PNG")
+    img = _compose(key, b.get("name", "Dizayn"), b.get("blurb") or "", _plan(), _PREVIEW_LAB)
+    img.resize((W, H), Image.LANCZOS).save(path, "PNG")
 
 
 # ============================================================ cache + public
 def _clean_stale() -> None:
-    """Joriy RENDER_VERSION'ga mos kelmaydigan eski preview fayllarini o'chiradi."""
     try:
         for f in PREVIEW_DIR.glob("*.png"):
             if not f.name.endswith(f"@{RENDER_VERSION}.png"):
