@@ -1,0 +1,122 @@
+"""Xizmat narxlari (kredit) — admin panelда o'zgartiriladi, DB (Setting) da saqlanadi.
+
+Standart: hamma xizmat 0 (tekin) — hozirgi xatti-harakat o'zgarmaydi. Admin
+xohlagan xizmatga istalgan narx qo'yadi yoki 0 qilib tekin qoldiradi. Narxlar
+`Setting` jadvalida `price:<xizmat_kaliti>` kalitida (migratsiya shart emas).
+
+10k foydalanuvchi uchun qisqa (15s) o'qish-keshi (read-through); balansdan yechish
+ATOMIK — `UPDATE users SET balance=balance-p WHERE chat_id=? AND balance>=p` —
+shuning uchun bir vaqtda ikki so'rov kelsa ham balans manfiyga tushmaydi (no TOCTOU).
+"""
+from __future__ import annotations
+
+import time
+
+from sqlalchemy import update
+
+from . import db as dbm
+
+# Narx qo'yiladigan xizmatlar — admin panelida shu tartibda ko'rinadi.
+# (quiz pullik emas: u interaktiv test yechish oqimi, generatsiya emas.)
+SERVICES: list[tuple[str, str]] = [
+    ("slides:taqdimot", "🖥️ Taqdimot (Slayd)"),
+    ("slides:pro", "💼 Professional slayd"),
+    ("slides:3d", "🧊 3D taqdimot"),
+    ("tool:krosvord", "🧩 Krosvord"),
+    ("tool:infografika", "📊 Infografika"),
+    ("tool:insho", "🖊️ Insho / Essey"),
+    ("doc:mustaqil_ish", "📑 Mustaqil ish"),
+    ("doc:referat", "🗒️ Referat"),
+    ("doc:kurs_ishi", "📘 Kurs ishi"),
+    ("doc:diplom", "🎓 Diplom ishi"),
+    ("doc:maqola", "📰 Maqola"),
+    ("doc:tezis", "📌 Tezis"),
+]
+SERVICE_KEYS: set[str] = {k for k, _ in SERVICES}
+LABELS: dict[str, str] = {k: lbl for k, lbl in SERVICES}
+DEFAULT_PRICE = 0
+
+_cache: dict[str, int] = {}
+_cache_at: float = 0.0
+_TTL = 15.0
+
+
+def _pk(key: str) -> str:
+    return f"price:{key}"
+
+
+def _as_int(raw) -> int:
+    try:
+        return max(0, int(str(raw).strip()))
+    except (ValueError, TypeError):
+        return DEFAULT_PRICE
+
+
+def label_of(key: str) -> str:
+    return LABELS.get(key, key)
+
+
+def invalidate() -> None:
+    """Keshni bo'shatadi (narx o'zgarganda chaqiriladi)."""
+    global _cache_at
+    _cache.clear()
+    _cache_at = 0.0
+
+
+async def get_all(db) -> dict[str, int]:
+    """Barcha xizmat narxlari (read-through kesh, 15s)."""
+    global _cache_at
+    now = time.monotonic()
+    if _cache and now - _cache_at < _TTL:
+        return dict(_cache)
+    out: dict[str, int] = {}
+    for k, _ in SERVICES:
+        out[k] = _as_int(await dbm.get_setting(db, _pk(k), ""))
+    _cache.clear()
+    _cache.update(out)
+    _cache_at = now
+    return dict(out)
+
+
+async def get_price(db, key: str) -> int:
+    return (await get_all(db)).get(key, DEFAULT_PRICE)
+
+
+async def set_price(db, key: str, value) -> int:
+    """Narxni o'rnatadi (0 = tekin). Qaytaradi: saqlangan qiymat."""
+    val = max(0, int(value))
+    await dbm.set_setting(db, _pk(key), str(val))
+    await db.commit()
+    invalidate()
+    return val
+
+
+async def _balance(db, chat_id: str) -> int:
+    u = (await db.scalars(dbm.select(dbm.User).where(dbm.User.chat_id == str(chat_id)))).first()
+    return (u.balance or 0) if u else 0
+
+
+async def charge(db, chat_id: str, key: str) -> tuple[bool, int, int]:
+    """Narx > 0 bo'lsa balansdan ATOMIK yechadi.
+
+    Qaytaradi: (ok, price, balance). ok=False => mablag' yetmadi (hech narsa
+    yechilmadi). Narx = 0 => (True, 0, joriy_balans) — hech narsa yechmaydi."""
+    price = await get_price(db, key)
+    if price <= 0:
+        return True, 0, await _balance(db, chat_id)
+    res = await db.execute(
+        update(dbm.User)
+        .where(dbm.User.chat_id == str(chat_id), dbm.User.balance >= price)
+        .values(balance=dbm.User.balance - price))
+    await db.commit()
+    return (res.rowcount == 1), price, await _balance(db, chat_id)
+
+
+async def refund(db, chat_id: str, amount: int) -> None:
+    """Yechilgan kreditni qaytaradi (generatsiya muvaffaqiyatsiz bo'lsa)."""
+    if not amount or amount <= 0:
+        return
+    await db.execute(
+        update(dbm.User).where(dbm.User.chat_id == str(chat_id))
+        .values(balance=dbm.User.balance + int(amount)))
+    await db.commit()

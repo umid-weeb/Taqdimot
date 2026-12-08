@@ -6,7 +6,7 @@ import os
 import re
 
 from bot import (admin, ai, bundles, config, db as dbm, designs, docs, infografika, krosvord,
-                 menu, partner, pptx_build, quiz, slides)
+                 menu, partner, pptx_build, pricing, quiz, slides)
 from bot.tg import Telegram
 
 log = logging.getLogger("buyurtma.handler")
@@ -390,6 +390,32 @@ async def _pick_design(tg: Telegram, db, chat_id: str, key: str, name: str) -> N
                                    "Ixtiyoriy: «Amir Temur, 12 slayd».\n/bekor — bekor qilish.")
 
 
+async def _charge(tg: Telegram, chat_id: str, key: str) -> tuple[bool, int]:
+    """Xizmat narxi bo'lsa balansdan ATOMIK yechadi. Yetmasa foydalanuvchiga xabar.
+
+    Qaytaradi: (ok, charged). ok=False => generatsiya to'xtatiladi.
+    charged = yechilgan kredit (refund uchun)."""
+    async with dbm.Session() as db:
+        ok, price, bal = await pricing.charge(db, chat_id, key)
+    if not ok:
+        await tg.send_message(chat_id, "🪙 <b>Mablag' yetarli emas</b>\n\n"
+                              f"Bu xizmat narxi: <b>{price}</b> kredit.\n"
+                              f"Balansingiz: <b>{bal}</b> kredit.\n\n"
+                              "🎁 «Bepul olish» tugmasi orqali do'st taklif qilib kredit to'plang.")
+        return False, 0
+    return True, (price if ok else 0)
+
+
+async def _refund(chat_id: str, amount: int) -> None:
+    """Generatsiya muvaffaqiyatsiz bo'lsa yechilgan kreditni qaytaradi."""
+    if amount and amount > 0:
+        try:
+            async with dbm.Session() as db:
+                await pricing.refund(db, chat_id, amount)
+        except Exception:  # noqa: BLE001 — refund xatosi asosiy oqimni buzmasin
+            log.exception("refund xato: %s +%s", chat_id, amount)
+
+
 async def _run_generation(tg: Telegram, chat_id: str, raw: str) -> None:
     st = GEN.pop(chat_id, None) or {}
     topic, n = _parse_topic(raw, st.get("n", 8))
@@ -407,6 +433,10 @@ async def _run_generation(tg: Telegram, chat_id: str, raw: str) -> None:
     # «auto» yoki tanlanmagan bo'lsa — mavzuga mos dizaynni o'zi topadi
     bundle_id = picked if (picked and picked != "auto" and bundles.is_known(picked)) else bundles.match(topic, 1)[0]
     bundle_name = (bundles.get(bundle_id) or {}).get("name", bundle_id)
+    # narx bo'lsa — generatsiyadan oldin atomik yechiladi; xato bo'lsa qaytariladi
+    ok, charged = await _charge(tg, chat_id, gen_key)
+    if not ok:
+        return
     status = await tg.send_message(chat_id, "⏳ Taqdimot tayyorlanmoqda…\n<i>Reja tuzilyapti…</i>")
     msg_id = (status.get("result") or {}).get("message_id")
 
@@ -423,12 +453,14 @@ async def _run_generation(tg: Telegram, chat_id: str, raw: str) -> None:
         data = pptx_build.build(deck, bundle_id, language="uz", threed=threed)
     except ai.ProviderError as e:
         log.warning("provayder xato (taqdimot · %s): %s", topic, e)
+        await _refund(chat_id, charged)
         _say = (lambda t: tg.edit_message(chat_id, msg_id, t)) if msg_id else (lambda t: tg.send_message(chat_id, t))
         await _say(USER_BUSY)
         await _notify_admins(tg, f"AI provayder (Taqdimot · «{topic}»): {e}")
         return
     except ai.AIError as e:
         # Mazmunli, mijoz tuzata oladigan xato — xavfsiz ko'rsatiladi.
+        await _refund(chat_id, charged)
         if msg_id:
             await tg.edit_message(chat_id, msg_id, f"❌ {e}")
         else:
@@ -436,6 +468,7 @@ async def _run_generation(tg: Telegram, chat_id: str, raw: str) -> None:
         return
     except Exception as e:  # noqa: BLE001
         log.exception("generatsiya xato: %s", topic)
+        await _refund(chat_id, charged)
         if msg_id:
             await tg.edit_message(chat_id, msg_id, USER_BUSY)
         else:
@@ -449,6 +482,8 @@ async def _run_generation(tg: Telegram, chat_id: str, raw: str) -> None:
                                          f"📊 {len(deck.get('slides', []))} slayd  ·  🎨 {bundle_name} — tayyor!")
     if res.get("ok"):
         await _record(chat_id, tier_label, topic, res)
+    else:
+        await _refund(chat_id, charged)   # fayl yetkazilmadi — kreditni qaytaramiz
     if msg_id:
         if res.get("ok"):
             await tg.edit_message(chat_id, msg_id, "✅ Taqdimot tayyor! 🎉")
@@ -718,6 +753,10 @@ async def _on_action(tg: Telegram, db, chat_id: str, uid: str, key: str) -> None
     if key in _SLIDE_STYLES:
         label, style, n = _SLIDE_STYLES[key]
         GEN[chat_id] = {"key": key, "style": style, "n": n, "design": None, "await_topic": False}
+        price = await pricing.get_price(db, key)
+        if price > 0:
+            await tg.send_message(chat_id, f"💵 <b>{label}</b> narxi: <b>{price}</b> kredit "
+                                           "(generatsiya boshlanganda yechiladi).")
         await _send_design_choice(tg, chat_id, label)
         return
     if key == "u:balance":
@@ -738,7 +777,9 @@ async def _on_action(tg: Telegram, db, chat_id: str, uid: str, key: str) -> None
             await tg.send_message(chat_id, "❌ Hozircha AI sozlanmagan. Birozdan keyin urinib ko'ring.")
             return
         JOB[chat_id] = {"key": key}
-        await tg.send_message(chat_id, f"<b>{menu.label_of(key)}</b> tanlandi.\n"
+        price = await pricing.get_price(db, key)
+        note = f"\n💵 Narxi: <b>{price}</b> kredit (generatsiya boshlanganda yechiladi)." if price > 0 else ""
+        await tg.send_message(chat_id, f"<b>{menu.label_of(key)}</b> tanlandi.{note}\n"
                                        "✍️ Endi <b>mavzuni</b> yozib yuboring.")
         return
     await tg.send_message(chat_id, f"<b>{menu.label_of(key)}</b> bo'limi tez orada ishga tushadi.")
@@ -747,6 +788,10 @@ async def _on_action(tg: Telegram, db, chat_id: str, uid: str, key: str) -> None
 async def _run_job(tg: Telegram, chat_id: str, key: str, topic: str) -> None:
     """Krosvord / infografika / hujjat generatsiyasi — mavzu kelgach."""
     label = menu.label_of(key)
+    # narx bo'lsa — generatsiyadan oldin atomik yechiladi; xato bo'lsa qaytariladi
+    ok, charged = await _charge(tg, chat_id, key)
+    if not ok:
+        return
     wait = await tg.send_message(chat_id, f"⏳ <b>{label}</b> tayyorlanmoqda…\n<i>{topic}</i>")
     msg_id = (wait or {}).get("result", {}).get("message_id")
 
@@ -774,15 +819,20 @@ async def _run_job(tg: Telegram, chat_id: str, key: str, topic: str) -> None:
             res = await tg.send_document(chat_id, data, fname, caption=caption)
             await _record(chat_id, label, topic, res)
             await done(f"✅ {label} tayyor! 🎉")
+        if not (res or {}).get("ok"):
+            await _refund(chat_id, charged)   # fayl yetkazilmadi — kreditni qaytaramiz
     except ai.ProviderError as e:
         log.warning("provayder xato (%s / %s): %s", key, topic, e)
+        await _refund(chat_id, charged)
         await done(USER_BUSY)
         await _notify_admins(tg, f"AI provayder ({label} · «{topic}»): {e}")
     except ai.AIError as e:
         # Mazmunli, mijoz tuzata oladigan xato (mavzu qisqa va h.k.) — xavfsiz ko'rsatiladi.
+        await _refund(chat_id, charged)
         await done(f"❌ {e}")
     except Exception as e:  # noqa: BLE001
         log.exception("job xato: %s / %s", key, topic)
+        await _refund(chat_id, charged)
         await done(USER_BUSY)
         await _notify_admins(tg, f"Texnik xato ({label} · «{topic}»): {type(e).__name__}: {e}")
 

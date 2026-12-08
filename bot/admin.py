@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import select
 
-from bot import ai, config, db as dbm, quiz
+from bot import ai, config, db as dbm, pricing, quiz
 from bot.tg import Telegram
 
 log = logging.getLogger("buyurtma.admin")
@@ -60,6 +60,7 @@ async def is_admin(db, chat_id: str | int) -> bool:
 # Admin navigatsiya bo'limlari: (tugma matni, bo'lim kaliti). Doimiy pastki panel.
 NAV: list[tuple[str, str]] = [
     ("🤖 AI provayderlar", "prov"),
+    ("💵 Narxlar", "prices"),
     ("👥 Foydalanuvchilar", "users"),
     ("🔎 Foydalanuvchi qidirish", "search"),
     ("🗂️ Testlarni boshqarish", "tests"),
@@ -113,6 +114,8 @@ async def open_section(tg: Telegram, db, chat_id: str, section: str) -> None:
     """Navigatsiya tugmasidan kelgan bo'limni ochadi (yangi xabar; nav panel pastda qoladi)."""
     if section == "prov":
         t, kb = await _providers_view(db)
+    elif section == "prices":
+        t, kb = await _prices_view(db)
     elif section == "users":
         await tg.send_message(chat_id, await _users_view(db), reply_markup=_back())
         return
@@ -164,6 +167,21 @@ async def _providers_view(db) -> tuple[str, dict]:
 async def _refresh_ai(db) -> None:
     await db.commit()
     await ai.refresh_from_db(db)
+
+
+# ----------------------------------------------------------------- narxlar
+async def _prices_view(db) -> tuple[str, dict]:
+    prices = await pricing.get_all(db)
+    lines = ["💵 <b>Xizmat narxlari</b> (kredit)",
+             "Har bir xizmat narxini o'zgartiring. <b>0</b> = tekin.", ""]
+    rows: list = []
+    for key, label in pricing.SERVICES:
+        p = prices.get(key, 0)
+        tag = "🆓 tekin" if p <= 0 else f"🪙 {p} kredit"
+        lines.append(f"• {label} — <b>{tag}</b>")
+        rows.append([{"text": f"✏️ {label}: {p if p > 0 else 'tekin'}",
+                      "callback_data": f"adm:price:set:{key}"}])
+    return "\n".join(lines), _with_back(rows)
 
 
 # ----------------------------------------------------------------- foydalanuvchilar
@@ -328,6 +346,21 @@ async def handle_owner_text(tg: Telegram, db, chat_id: str, text: str, msg_id: i
             await ai.refresh_from_db(db)
             await tg.send_message(chat_id, f"✅ <b>{name}</b> model: <code>{ai.model_label(name)}</code>")
         return True
+    if mode.startswith("price:"):
+        key = mode.split(":", 1)[1]
+        PENDING.pop(str(chat_id), None)
+        raw = text.strip()
+        if not raw.lstrip("-").isdigit() or int(raw) < 0:
+            await tg.send_message(chat_id, "❌ Narx — manfiy bo'lmagan butun son (0 = tekin). Masalan: 0, 5, 25.")
+            return True
+        if key in pricing.SERVICE_KEYS:
+            val = await pricing.set_price(db, key, int(raw))
+            await tg.send_message(chat_id, f"✅ <b>{pricing.label_of(key)}</b> narxi: "
+                                           f"<b>{val if val > 0 else 'tekin'}</b>"
+                                           f"{'' if val <= 0 else ' kredit'}.")
+            t, kb = await _prices_view(db)
+            await tg.send_message(chat_id, t, reply_markup=kb)
+        return True
     if mode.startswith("bc_"):
         field = mode.split("_", 1)[1]  # text | btn | url
         PENDING.pop(str(chat_id), None)
@@ -412,6 +445,19 @@ async def handle_callback(tg: Telegram, db, chat_id: str, message_id: int, data:
             await _refresh_ai(db)
         t, kb = await _providers_view(db)
         await tg.edit_message(chat_id, message_id, t, reply_markup=kb)
+    elif action == "price" and len(p) == 2:
+        t, kb = await _prices_view(db)
+        await tg.edit_message(chat_id, message_id, t, reply_markup=kb)
+    elif action == "price" and len(p) >= 4 and p[2] == "set":
+        key = ":".join(p[3:])
+        if key not in pricing.SERVICE_KEYS:
+            return True
+        PENDING[str(chat_id)] = f"price:{key}"
+        cur = await pricing.get_price(db, key)
+        await tg.edit_message(chat_id, message_id,
+                              f"💵 <b>{pricing.label_of(key)}</b> narxini yuboring (kredit).\n"
+                              f"Hozir: <b>{cur if cur > 0 else 'tekin'}</b>. Tekin qilish uchun <b>0</b> yuboring. "
+                              "Bekor: /bekor", reply_markup=_back("adm:price"))
     elif action == "users":
         await tg.edit_message(chat_id, message_id, await _users_view(db), reply_markup=_back())
     elif action == "search":
