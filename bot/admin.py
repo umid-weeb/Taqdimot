@@ -293,7 +293,7 @@ async def handle_owner_text(tg: Telegram, db, chat_id: str, text: str, msg_id: i
         key = text.strip()
         if msg_id:  # sirni chatdan darhol o'chiramiz
             await tg.delete_message(chat_id, msg_id)
-        if name in config.PROVIDER_ENV and len(key) >= 8:
+        if name in config.PROVIDER_ENV and ai.valid_key(key):
             await dbm.set_setting(db, f"aikey:{name}", key)
             await dbm.set_setting(db, f"provider:{name}", "on")  # qo'shilganda avtomatik yoqiladi
             await db.commit()
@@ -301,7 +301,9 @@ async def handle_owner_text(tg: Telegram, db, chat_id: str, text: str, msg_id: i
             await tg.send_message(chat_id, f"✅ <b>{name}</b> kaliti saqlandi va yoqildi: "
                                            f"<code>{ai.masked(name)}</code>")
         else:
-            await tg.send_message(chat_id, "❌ Kalit juda qisqa yoki provayder noto'g'ri.")
+            await tg.send_message(chat_id, "❌ Kalit noto'g'ri formatda. API kalit bo'sh joy yoki emoji'siz, "
+                                           "faqat harf/raqam/-/_ belgilaridan iborat bo'lishi kerak "
+                                           "(kamida 16 ta belgi). Qayta /admin → AI provayderlar.")
         return True
     if mode.startswith("aimodel:"):
         name = mode.split(":", 1)[1]

@@ -43,9 +43,22 @@ async def refresh_from_db(db) -> None:
     log.info("AI kesh yangilandi: faol=%s", configured_names())
 
 
+# API kalit faqat ASCII harf/raqam va - _ . belgilaridan iborat (bo'sh joy/emoji bo'lmaydi).
+# Bu tugma matni ("🤖 AI provayderlar") yoki tasodifiy matn kalit sifatida ishlatilishini to'xtatadi.
+_KEY_RE = re.compile(r"^[A-Za-z0-9_.\-]{16,200}$")
+
+
+def valid_key(k: str | None) -> bool:
+    return bool(k) and bool(_KEY_RE.match((k or "").strip()))
+
+
 def _key_of(name: str) -> str:
-    """Bazadagi kalit ustun; bo'lmasa .env."""
-    return _db_keys.get(name) or config.provider_key(name)
+    """Yaroqli bazadagi kalit ustun; bo'lmasa .env. Yaroqsiz (bo'sh joy/emoji) kalit e'tiborsiz."""
+    db = (_db_keys.get(name) or "").strip()
+    if valid_key(db):
+        return db
+    env = config.provider_key(name).strip()
+    return env if valid_key(env) else ""
 
 
 def _enabled(name: str) -> bool:

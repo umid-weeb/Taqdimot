@@ -58,6 +58,18 @@ async def _after_gate(tg: Telegram, db, chat_id: str, uid: str) -> None:
         await _home(tg, chat_id, greeting=True, is_admin=await admin.is_admin(db, chat_id))
 
 
+def _is_nav(text: str) -> bool:
+    """Matn navigatsiya tugmasi yoki buyruqmi (ya'ni PENDING kiritma EMAS)."""
+    t = (text or "").strip()
+    if not t:
+        return False
+    if t.startswith("/"):
+        return True
+    return (menu.key_for_label(t) is not None
+            or t in (menu.ADMIN_LABEL, admin.BACK_LABEL, "🏠 Bosh menyu", "/menu")
+            or t in admin.NAV_LABELS)
+
+
 # ===================== xabar =====================
 async def _on_message(tg: Telegram, db, msg: dict) -> None:
     chat = msg.get("chat") or {}
@@ -81,6 +93,14 @@ async def _on_message(tg: Telegram, db, msg: dict) -> None:
     # guruhdagi hujjat/testlar emas — faqat private'da yozib boramiz
     if chat_type == "private":
         await dbm.upsert_user(db, chat_id, frm)
+
+    # MUHIM: navigatsiya tugmasi yoki buyruq hech qachon PENDING kiritma (kalit, reklama,
+    # mavzu, fan nomi) sifatida yutilmaydi — tugmaga bosilsa, kutilayotgan holat bekor bo'lib,
+    # tugma o'z vazifasini bajaradi. (Avval tugma matni API kalit bo'lib saqlanib qolar edi.)
+    if chat_type == "private" and _is_nav(text):
+        admin.PENDING.pop(chat_id, None)
+        UPLOAD.pop(chat_id, None)
+        GEN.pop(chat_id, None)
 
     # test fayl yuklash (private, upload rejimi)
     if msg.get("document") and chat_type == "private" and UPLOAD.get(chat_id, {}).get("step") == "wait_file":
