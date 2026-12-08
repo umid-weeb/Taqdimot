@@ -211,7 +211,7 @@ async def handle_owner_text(tg: Telegram, db, chat_id: str, text: str) -> bool:
         PENDING.pop(str(chat_id), None)
         new_id = text.strip().lstrip("@")
         if not new_id.isdigit():
-            await tg.send_message(chat_id, "❌ Telegram ID raqam bo'lishi kerak (masalan 5329369703). "
+            await tg.send_message(chat_id, "❌ Telegram ID — faqat raqam (masalan 123456789). "
                                            "Foydalanuvchi @userinfobot dan oladi.")
             return True
         await dbm.add_admin(db, new_id)
