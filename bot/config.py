@@ -31,8 +31,11 @@ WELCOME = _clean(os.getenv("WELCOME")) or (
 )
 
 # --- baza ---
-# Standart: buyurtma/ ichida SQLite fayl. Keyin Postgres (DATABASE_URL) qo'yiladi.
-DATABASE_URL = _clean(os.getenv("DATABASE_URL")) or f"sqlite+aiosqlite:///{ROOT / 'buyurtma.db'}"
+# Standart: buyurtma/data/ ichida SQLite fayl (Docker'da /app/data volume'ga ulanadi,
+# shunda konteyner qayta qurilganda ham saqlanadi). Keyin Postgres (DATABASE_URL) qo'yiladi.
+DATA_DIR = ROOT / "data"
+DATA_DIR.mkdir(exist_ok=True)
+DATABASE_URL = _clean(os.getenv("DATABASE_URL")) or f"sqlite+aiosqlite:///{DATA_DIR / 'buyurtma.db'}"
 
 # --- AI provayderlar (kalitlar shu yerda; yoqish/o'chirish admin paneldan, bazada) ---
 # Provayder nomi -> .env dagi kalit o'zgaruvchisi.
