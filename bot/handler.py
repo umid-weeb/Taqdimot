@@ -136,6 +136,10 @@ async def _on_message(tg: Telegram, db, msg: dict) -> None:
         await _home(tg, chat_id)
     elif chat_type == "private" and text == menu.ADMIN_LABEL and await admin.is_admin(db, chat_id):
         await admin.panel(tg, chat_id, db)
+    elif chat_type == "private" and text == admin.BACK_LABEL and await admin.is_admin(db, chat_id):
+        await _home(tg, chat_id, is_admin=True)
+    elif chat_type == "private" and text in admin.NAV_LABELS and await admin.is_admin(db, chat_id):
+        await admin.open_section(tg, db, chat_id, admin.NAV_LABELS[text])
     elif chat_type == "private" and menu.key_for_label(text):
         # navigatsiya tugmasi bosildi (reply-keyboard matn yuboradi)
         if not await quiz.gate(tg, db, chat_id, uid):

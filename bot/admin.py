@@ -32,16 +32,25 @@ async def is_admin(db, chat_id: str | int) -> bool:
     return str(chat_id) in await dbm.get_admins(db)
 
 
+# Admin navigatsiya bo'limlari: (tugma matni, bo'lim kaliti). Doimiy pastki panel.
+NAV: list[tuple[str, str]] = [
+    ("🤖 AI provayderlar", "prov"),
+    ("👥 Foydalanuvchilar", "users"),
+    ("🔍 Foydalanuvchi qidirish", "search"),
+    ("📂 Testlarni boshqarish", "tests"),
+    ("📢 Majburiy obuna", "sub"),
+    ("👤 Adminlar", "admins"),
+    ("📣 Reklama yuborish", "bc"),
+]
+BACK_LABEL = "⬅️ Bosh menyu"
+NAV_LABELS: dict[str, str] = {label: key for label, key in NAV}
+
+
 def panel_keyboard() -> dict:
-    return {"inline_keyboard": [
-        [{"text": "🤖 AI provayderlar", "callback_data": "adm:prov"}],
-        [{"text": "👥 Foydalanuvchilar", "callback_data": "adm:users"}],
-        [{"text": "🔍 Foydalanuvchi qidirish", "callback_data": "adm:search"}],
-        [{"text": "📂 Testlarni boshqarish", "callback_data": "adm:tests"}],
-        [{"text": "📢 Majburiy obuna", "callback_data": "adm:sub"}],
-        [{"text": "👤 Adminlar", "callback_data": "adm:admins"}],
-        [{"text": "📣 Reklama yuborish", "callback_data": "adm:bc"}],
-    ]}
+    """Doimiy pastki navigatsiya paneli (reply-keyboard)."""
+    rows = [[{"text": label}] for label, _ in NAV]
+    rows.append([{"text": BACK_LABEL}])
+    return {"keyboard": rows, "resize_keyboard": True, "is_persistent": True}
 
 
 async def panel(tg: Telegram, chat_id: str, db=None) -> None:
@@ -60,6 +69,31 @@ def _back(cb: str = "adm:home") -> dict:
     return {"inline_keyboard": [[{"text": "⬅️ Orqaga", "callback_data": cb}]]}
 
 
+async def open_section(tg: Telegram, db, chat_id: str, section: str) -> None:
+    """Navigatsiya tugmasidan kelgan bo'limni ochadi (yangi xabar; nav panel pastda qoladi)."""
+    if section == "prov":
+        t, kb = await _providers_view(db)
+    elif section == "users":
+        await tg.send_message(chat_id, await _users_view(db))
+        return
+    elif section == "search":
+        PENDING[str(chat_id)] = "search"
+        await tg.send_message(chat_id, "🔍 ID, @username yoki ismni yuboring. Bekor: /bekor")
+        return
+    elif section == "tests":
+        t, kb = _tests_view()
+    elif section == "sub":
+        t, kb = await _sub_view(db)
+    elif section == "admins":
+        t, kb = await _admins_view(db)
+    elif section == "bc":
+        await start_broadcast(tg, chat_id)
+        return
+    else:
+        return
+    await tg.send_message(chat_id, t, reply_markup=kb)
+
+
 # ----------------------------------------------------------------- AI provayderlar
 async def _providers_view(db) -> tuple[str, dict]:
     rows, lines = [], ["🤖 <b>AI provayderlar</b>", "Kalit .env da bo'lsa yoqish mumkin."]
@@ -71,8 +105,7 @@ async def _providers_view(db) -> tuple[str, dict]:
         if has_key:
             rows.append([{"text": f"{'🔴 O‘chirish' if on else '🟢 Yoqish'}: {name}",
                           "callback_data": f"adm:prov:{'off' if on else 'on'}:{name}"}])
-    rows.append([{"text": "⬅️ Orqaga", "callback_data": "adm:home"}])
-    return "\n".join(lines), {"inline_keyboard": rows}
+    return "\n".join(lines), ({"inline_keyboard": rows} if rows else None)
 
 
 # ----------------------------------------------------------------- foydalanuvchilar
@@ -100,9 +133,8 @@ async def user_card(db, u: dbm.User) -> str:
 def _tests_view() -> tuple[str, dict]:
     files = quiz.list_test_files()
     if not files:
-        return "📂 Hozircha testlar yo'q. /test_qoshish orqali qo'shing.", _back()
+        return "📂 Hozircha testlar yo'q. /test_qoshish orqali qo'shing.", None
     rows = [[{"text": f"🗑 {f}", "callback_data": f"adm:tdel:{f}"}] for f in files[:40]]
-    rows.append([{"text": "⬅️ Orqaga", "callback_data": "adm:home"}])
     return f"📂 <b>Testlar ({len(files)})</b>\nO'chirish uchun bosing:", {"inline_keyboard": rows}
 
 
@@ -113,7 +145,6 @@ async def _sub_view(db) -> tuple[str, dict]:
             [{"text": "➕ Kanal qo'shish", "callback_data": "adm:sub:add"}]]
     for idx, ch in enumerate(channels):
         rows.append([{"text": f"🗑 {ch['id']}", "callback_data": f"adm:sub:del:{idx}"}])
-    rows.append([{"text": "⬅️ Orqaga", "callback_data": "adm:home"}])
     chans = "\n".join(f"• {c['id']} ({c['url']})" for c in channels) or "Kanal yo'q."
     return f"📢 <b>Majburiy obuna</b>\nHolati: {'🟢 yoqilgan' if enabled else '🔴 o‘chiq'}\n\n{chans}", {"inline_keyboard": rows}
 
@@ -129,7 +160,6 @@ async def _admins_view(db) -> tuple[str, dict]:
     rows = [[{"text": "➕ Admin qo'shish", "callback_data": "adm:admins:add"}]]
     for a in db_admins:
         rows.append([{"text": f"🗑 Olib tashlash: {a}", "callback_data": f"adm:admins:del:{a}"}])
-    rows.append([{"text": "⬅️ Orqaga", "callback_data": "adm:home"}])
     return "\n".join(lines), {"inline_keyboard": rows}
 
 
@@ -228,7 +258,7 @@ async def handle_callback(tg: Telegram, db, chat_id: str, message_id: int, data:
     p = data.split(":")
     action = p[1] if len(p) > 1 else ""
     if action == "home":
-        await tg.edit_message(chat_id, message_id, f"🛠 <b>{config.BRAND} — boshqaruv</b>", reply_markup=panel_keyboard())
+        await panel(tg, chat_id, db)
     elif action == "prov" and len(p) == 2:
         t, kb = await _providers_view(db)
         await tg.edit_message(chat_id, message_id, t, reply_markup=kb)
