@@ -16,6 +16,17 @@ UPLOAD: dict[str, dict] = {}
 # Taqdimot generatsiyasi holati (private): chat_id -> {"key": "slides:...", "style": "..."}
 GEN: dict[str, dict] = {}
 
+# Guruhdagi quiz qo'llanmasi (guruhda buyurtmachi menyusi ko'rsatilmaydi).
+GROUP_HELP = (
+    "📌 <b>Quiz bot — guruh qo'llanmasi</b>\n\n"
+    "👥 <b>Guruhda test:</b>\n"
+    "1) Botni guruhga admin qilib qo'shing\n"
+    "2) /start_test — fan tanlang\n"
+    "3) Har savolga 30 soniya, keyin keyingisi\n"
+    "4) /stop_test — testni yakunlash va natijalar (reyting)\n\n"
+    "🧑‍💻 Yakka test uchun botga shaxsiy yozing: /solo_test"
+)
+
 # Taqdimot uslublari — AI ga qo'shimcha ko'rsatma sifatida uzatiladi.
 _SLIDE_STYLES = {
     "slides:taqdimot": ("🖥️ Taqdimot (Slayd)", "Sodda, aniq, akademik slaydlar.", 8),
@@ -93,47 +104,57 @@ async def _on_message(tg: Telegram, db, msg: dict) -> None:
         await _run_generation(tg, chat_id, text)
         return
 
-    # buyruqlar
-    if text.startswith("/start"):
+    # buyruqlar (guruhda @botname qo'shiladi — tozalaymiz)
+    cmd = text.split()[0].split("@")[0].lower() if text.startswith("/") else ""
+    is_private = chat_type == "private"
+
+    if cmd == "/start":
+        if not is_private:  # guruhda menyu yo'q — faqat quiz qo'llanma
+            await tg.send_message(chat_id, GROUP_HELP, reply_markup={"remove_keyboard": True})
+            return
         u = (await db.scalars(dbm.select(dbm.User).where(dbm.User.chat_id == chat_id))).first()
-        if chat_type == "private" and (u is None or not u.phone):
+        if u is None or not u.phone:
             await tg.send_message(chat_id, "✨ Xush kelibsiz! To'liq foydalanish uchun telefon raqamingizni "
                                            "ulashing 👇", reply_markup=contact_keyboard())
             return
         await _after_gate(tg, db, chat_id, uid)
-    elif text in ("/admin", "/boshqaruv") and await admin.is_admin(db, chat_id):
+    elif cmd in ("/admin", "/boshqaruv") and is_private and await admin.is_admin(db, chat_id):
         await admin.panel(tg, chat_id, db)
-    elif text in ("/admin", "/boshqaruv"):
+    elif cmd in ("/admin", "/boshqaruv") and is_private:
         await tg.send_message(chat_id, "❌ Bu bo'lim faqat admin uchun.")
-    elif text == "/reklama" and await admin.is_admin(db, chat_id):
+    elif cmd == "/reklama" and is_private and await admin.is_admin(db, chat_id):
         await admin.start_broadcast(tg, chat_id)
-    elif text == "/bekor":
+    elif cmd == "/bekor":
         admin.PENDING.pop(chat_id, None)
         UPLOAD.pop(chat_id, None)
         GEN.pop(chat_id, None)
         await tg.send_message(chat_id, "Bekor qilindi.")
-    elif text == "/mystats":
+    elif cmd == "/mystats" and is_private:
         await _mystats(tg, db, chat_id)
-    elif text == "/solo_test":
-        if chat_type != "private":
-            await tg.send_message(chat_id, "❗ /solo_test faqat shaxsiy chatda.")
+    elif cmd == "/solo_test":
+        if not is_private:
+            await tg.send_message(chat_id, "❗ /solo_test faqat shaxsiy chatda. Guruhda /start_test ishlating.")
             return
         if not await quiz.gate(tg, db, chat_id, uid):
             return
         await _choose_subject(tg, chat_id, "solo")
-    elif text == "/test_qoshish":
-        if chat_type != "private":
+    elif cmd == "/stop_solo" and is_private:
+        if not await quiz.stop_solo(tg, chat_id):
+            await tg.send_message(chat_id, "❗ Hozir yakka test yo'q.")
+    elif cmd == "/test_qoshish":
+        if not is_private:
             return
-        if not await quiz.gate(tg, db, chat_id, uid):
+        if not await admin.is_admin(db, chat_id):  # test qo'shish faqat admin
+            await tg.send_message(chat_id, "❌ Test qo'shish faqat admin uchun.")
             return
         UPLOAD[chat_id] = {"step": "wait_file"}
         await tg.send_message(chat_id, "📝 .txt yoki .docx fayl yuboring:")
-    elif text == "/start_test" and chat_type != "private":
+    elif cmd == "/start_test" and not is_private:
         await _choose_subject(tg, chat_id, "group")
-    elif text == "/stop_test" and chat_type != "private":
+    elif cmd == "/stop_test" and not is_private:
         if not await quiz.stop_group(tg, chat_id):
-            await tg.send_message(chat_id, "❗ Hozir test yo'q.")
-    elif text in ("/menu", "🏠 Bosh menyu") and chat_type == "private":
+            await tg.send_message(chat_id, "❗ Hozir guruhda test yo'q.")
+    elif text in ("/menu", "🏠 Bosh menyu") and is_private:
         await _home(tg, chat_id)
     elif chat_type == "private" and text == menu.ADMIN_LABEL and await admin.is_admin(db, chat_id):
         await admin.panel(tg, chat_id, db)
@@ -309,7 +330,9 @@ async def _on_callback(tg: Telegram, db, cq: dict) -> None:
         if mode == "solo":
             await quiz.start_solo(tg, chat_id, filename)
         else:
-            await quiz.start_group(tg, chat_id, filename)
+            admin_ids = set(config.ADMIN_CHAT_IDS) | set(await dbm.get_admins(db))
+            await quiz.start_group(tg, chat_id, filename, group_title=chat.get("title") or "",
+                                   starter=frm, admin_ids=admin_ids)
         return
 
     if data.startswith("act:"):

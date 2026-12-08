@@ -243,7 +243,8 @@ async def finish_solo(tg: Telegram, user_id: str) -> None:
 
 
 # ===================== guruh test =====================
-async def start_group(tg: Telegram, chat_id: str, filename: str) -> None:
+async def start_group(tg: Telegram, chat_id: str, filename: str, *, group_title: str = "",
+                      starter: dict | None = None, admin_ids=()) -> None:
     path = os.path.join(TESTS_DIR, filename)
     if not os.path.isfile(path):
         await tg.send_message(chat_id, "❌ Fayl topilmadi.")
@@ -257,7 +258,23 @@ async def start_group(tg: Telegram, chat_id: str, filename: str) -> None:
     async with _lock:
         group_states[chat_id] = {"questions": questions, "index": 0, "scores": {}, "answered": set(),
                                  "deadline": 0, "test_name": filename}
-    await tg.send_message(chat_id, f"📝 Test boshlandi! Savollar: {len(questions)} ta 🚀")
+    starter = starter or {}
+    who = f"@{starter['username']}" if starter.get("username") else \
+        (" ".join(x for x in (starter.get("first_name"), starter.get("last_name")) if x).strip() or "—")
+    announce = (f"🟦 <b>GURUH TESTI BOSHLANDI</b>\n"
+                f"👤 Boshladi: {who}\n"
+                f"👥 Guruh: {group_title or '—'}\n"
+                f"📄 Test: {filename}\n"
+                f"⏳ Har savol: {TIME_PER_QUESTION}s  ·  📌 Savollar: {len(questions)}")
+    await tg.send_message(chat_id, announce)
+    # adminlarga qaysi guruhda test boshlanganini bildiramiz
+    note = (f"🟦 <b>Guruhda test boshlandi</b>\n"
+            f"👥 {group_title or '—'}\n🆔 <code>{chat_id}</code>\n"
+            f"👤 Boshladi: {who} (<code>{starter.get('id', '—')}</code>)\n"
+            f"📄 {filename} · 📌 {len(questions)} savol")
+    for aid in admin_ids:
+        if str(aid) != str(chat_id):
+            await tg.send_message(aid, note)
     await send_group_poll(tg, chat_id)
 
 
@@ -293,19 +310,26 @@ async def next_group(tg: Telegram, chat_id: str) -> None:
     await send_group_poll(tg, chat_id)
 
 
+def _leaderboard(scores: dict, total: int) -> str:
+    """O'rinlar bo'yicha reyting (medallar bilan)."""
+    if not scores:
+        return "❗ Hech kim to'g'ri javob bermadi."
+    medals = {1: "🥇", 2: "🥈", 3: "🥉"}
+    lines = []
+    for i, (u, s) in enumerate(sorted(scores.items(), key=lambda x: x[1], reverse=True)[:30], start=1):
+        badge = medals.get(i, f"{i}.")
+        lines.append(f"{badge} {u} — <b>{s}</b>/{total} ✅")
+    return "\n".join(lines)
+
+
 async def finish_group(tg: Telegram, chat_id: str) -> None:
     async with _lock:
         st = group_states.pop(chat_id, None)
     if not st:
         return
-    scores = st.get("scores", {}) or {}
-    if not scores:
-        await tg.send_message(chat_id, "🏁 Test yakunlandi!\n❗ Hech kim to'g'ri javob bermadi.")
-        return
-    text = "🏁 Test yakunlandi!\n\n📊 Natijalar:\n"
-    for u, s in sorted(scores.items(), key=lambda x: x[1], reverse=True)[:30]:
-        text += f"• {u} — {s} ball 💫\n"
-    await tg.send_message(chat_id, text)
+    total = len(st.get("questions", []))
+    board = _leaderboard(st.get("scores", {}) or {}, total)
+    await tg.send_message(chat_id, f"🏁 <b>Test yakunlandi!</b>\n\n📊 <b>Natijalar:</b>\n{board}")
 
 
 async def stop_group(tg: Telegram, chat_id: str) -> bool:
@@ -313,11 +337,22 @@ async def stop_group(tg: Telegram, chat_id: str) -> bool:
         st = group_states.pop(chat_id, None)
     if not st:
         return False
-    scores = st.get("scores", {}) or {}
-    text = "⛔ Test to'xtatildi!\n\n📊 Natijalar:\n"
-    for u, s in sorted(scores.items(), key=lambda x: x[1], reverse=True)[:30]:
-        text += f"• {u} — {s} ball\n"
-    await tg.send_message(chat_id, text)
+    total = len(st.get("questions", []))
+    board = _leaderboard(st.get("scores", {}) or {}, total)
+    await tg.send_message(chat_id, f"⛔ <b>Test to'xtatildi!</b>\n\n📊 <b>Natijalar:</b>\n{board}")
+    return True
+
+
+async def stop_solo(tg: Telegram, user_id: str) -> bool:
+    """Shaxsiy chatdagi yakka testni to'xtatish."""
+    async with _lock:
+        st = solo_states.pop(user_id, None)
+    if not st:
+        return False
+    total, correct = len(st.get("questions", [])), st.get("score", 0)
+    done = st.get("index", 0)
+    await tg.send_message(user_id, f"⛔ <b>Yakka test to'xtatildi.</b>\n"
+                                   f"Javob berilgan: {done}/{total} · To'g'ri: {correct} ✅")
     return True
 
 
