@@ -36,13 +36,13 @@ async def is_admin(db, chat_id: str | int) -> bool:
 NAV: list[tuple[str, str]] = [
     ("🤖 AI provayderlar", "prov"),
     ("👥 Foydalanuvchilar", "users"),
-    ("🔍 Foydalanuvchi qidirish", "search"),
-    ("📂 Testlarni boshqarish", "tests"),
-    ("📢 Majburiy obuna", "sub"),
-    ("👤 Adminlar", "admins"),
-    ("📣 Reklama yuborish", "bc"),
+    ("🔎 Foydalanuvchi qidirish", "search"),
+    ("🗂️ Testlarni boshqarish", "tests"),
+    ("📣 Majburiy obuna", "sub"),
+    ("🛡️ Adminlar", "admins"),
+    ("📨 Reklama yuborish", "bc"),
 ]
-BACK_LABEL = "⬅️ Bosh menyu"
+BACK_LABEL = "🔙 Bosh menyu"
 NAV_LABELS: dict[str, str] = {label: key for label, key in NAV}
 
 

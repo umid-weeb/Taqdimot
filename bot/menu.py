@@ -9,25 +9,25 @@ from typing import Dict, List
 
 # Bosh menyu — tartib skrinshotdagidek (2 ustun)
 FUNCTIONS: List[dict] = [
-    {"key": "slides:taqdimot", "label": "📊 Taqdimot (Slayd)"},
+    {"key": "slides:taqdimot", "label": "🖥️ Taqdimot (Slayd)"},
     {"key": "slides:3d", "label": "🧊 3D taqdimot"},
-    {"key": "slides:pro", "label": "🖼 Professional slayd"},
-    {"key": "tool:quiz", "label": "🎮 Quiz / Test"},
+    {"key": "slides:pro", "label": "💼 Professional slayd"},
+    {"key": "tool:quiz", "label": "🧠 Quiz / Test"},
     {"key": "tool:krosvord", "label": "🧩 Krosvord"},
-    {"key": "tool:infografika", "label": "📈 Infografika"},
-    {"key": "tool:insho", "label": "✍️ Insho / Essey"},
-    {"key": "doc:mustaqil_ish", "label": "📄 Mustaqil ish"},
-    {"key": "doc:referat", "label": "📝 Referat"},
+    {"key": "tool:infografika", "label": "📊 Infografika"},
+    {"key": "tool:insho", "label": "🖊️ Insho / Essey"},
+    {"key": "doc:mustaqil_ish", "label": "📑 Mustaqil ish"},
+    {"key": "doc:referat", "label": "🗒️ Referat"},
     {"key": "doc:kurs_ishi", "label": "📘 Kurs ishi"},
     {"key": "doc:diplom", "label": "🎓 Diplom ishi"},
-    {"key": "doc:maqola", "label": "🔬 Maqola"},
-    {"key": "doc:tezis", "label": "🎤 Tezis"},
-    {"key": "u:files", "label": "📁 Mening fayllarim"},
-    {"key": "u:balance", "label": "💰 Balans"},
-    {"key": "u:free", "label": "🆓 Bepul olish"},
+    {"key": "doc:maqola", "label": "📰 Maqola"},
+    {"key": "doc:tezis", "label": "📌 Tezis"},
+    {"key": "u:files", "label": "🗂️ Mening fayllarim"},
+    {"key": "u:balance", "label": "🪙 Balans"},
+    {"key": "u:free", "label": "🎁 Bepul olish"},
 ]
 SETTINGS = {"key": "u:settings", "label": "⚙️ Sozlamalar"}
-ADMIN_LABEL = "🛠 Admin panel"
+ADMIN_LABEL = "🧰 Admin panel"
 
 ALL: Dict[str, str] = {it["key"]: it["label"] for it in FUNCTIONS}
 ALL[SETTINGS["key"]] = SETTINGS["label"]

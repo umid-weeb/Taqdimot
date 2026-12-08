@@ -166,7 +166,7 @@ async def is_subscribed(tg: Telegram, channels: list[dict], uid: str) -> bool:
 
 
 def sub_keyboard(channels: list[dict]) -> dict:
-    rows = [[{"text": "➕ Obuna bo'lish", "url": ch["url"]}] for ch in channels]
+    rows = [[{"text": "🔔 Obuna bo'lish", "url": ch["url"]}] for ch in channels]
     rows.append([{"text": "✅ Tekshirish", "callback_data": "check_sub"}])
     return {"inline_keyboard": rows}
 
@@ -188,7 +188,7 @@ def subjects_keyboard(mode: str) -> dict | None:
     files = list_test_files()
     if not files:
         return None
-    return {"inline_keyboard": [[{"text": f, "callback_data": f"{mode}:{f}"}] for f in files]}
+    return {"inline_keyboard": [[{"text": f"📘 {f}", "callback_data": f"{mode}:{f}"}] for f in files]}
 
 
 # ===================== solo test =====================

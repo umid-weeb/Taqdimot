@@ -18,11 +18,11 @@ GEN: dict[str, dict] = {}
 
 # Taqdimot uslublari — AI ga qo'shimcha ko'rsatma sifatida uzatiladi.
 _SLIDE_STYLES = {
-    "slides:taqdimot": ("📊 Taqdimot (Slayd)", "Sodda, aniq, akademik slaydlar.", 8),
+    "slides:taqdimot": ("🖥️ Taqdimot (Slayd)", "Sodda, aniq, akademik slaydlar.", 8),
     "slides:3d": ("🧊 3D taqdimot",
                   "Zamonaviy, qatlamli, vizual kuchli slaydlar; "
                   "stat_grid va cards layoutlaridan ko'proq foydalaning.", 9),
-    "slides:pro": ("🖼 Professional slayd",
+    "slides:pro": ("💼 Professional slayd",
                    "Konsalting darajasidagi professional slaydlar; "
                    "har slaydda bitta asosiy fikr, aniq struktura.", 10),
 }
@@ -30,7 +30,7 @@ _SLIDE_STYLES = {
 
 def contact_keyboard() -> dict:
     """Pastki tugma — bosilganda Telegram telefon raqamini avtomatik ulashadi (request_contact)."""
-    return {"keyboard": [[{"text": "📞 Telefon raqamni ulashish", "request_contact": True}]],
+    return {"keyboard": [[{"text": "📲 Telefon raqamni ulashish", "request_contact": True}]],
             "resize_keyboard": True, "one_time_keyboard": True}
 
 
