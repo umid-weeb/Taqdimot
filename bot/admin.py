@@ -72,8 +72,16 @@ NAV_LABELS: dict[str, str] = {label: key for label, key in NAV}
 
 
 def panel_keyboard() -> dict:
-    """Doimiy pastki navigatsiya paneli (reply-keyboard)."""
-    rows = [[{"text": label}] for label, _ in NAV]
+    """Doimiy pastki navigatsiya paneli (reply-keyboard), 2 ustun — mobil uchun qulay."""
+    rows: list = []
+    row: list = []
+    for label, _ in NAV:
+        row.append({"text": label})
+        if len(row) == 2:
+            rows.append(row)
+            row = []
+    if row:
+        rows.append(row)
     rows.append([{"text": BACK_LABEL}])
     return {"keyboard": rows, "resize_keyboard": True, "is_persistent": True}
 
@@ -182,10 +190,15 @@ async def user_card(db, u: dbm.User) -> str:
 # ----------------------------------------------------------------- testlar
 def _tests_view() -> tuple[str, dict]:
     files = quiz.list_test_files()
+    add_row = [{"text": "📎 Fayldan", "callback_data": "adm:tadd:file"},
+               {"text": "🤖 AI yaratadi", "callback_data": "adm:tadd:ai"}]
     if not files:
-        return "📂 Hozircha testlar yo'q. /test_qoshish orqali qo'shing.", _with_back(None)
-    rows = [[{"text": f"🗑 {f}", "callback_data": f"adm:tdel:{f}"}] for f in files[:40]]
-    return f"📂 <b>Testlar ({len(files)})</b>\nO'chirish uchun bosing:", _with_back(rows)
+        return ("📂 Hozircha testlar yo'q.\nFayldan yuklang yoki AI'ga yaratdiring:",
+                _with_back([add_row]))
+    rows = [add_row]
+    rows += [[{"text": f"🗑 {f}", "callback_data": f"adm:tdel:{f}"}] for f in files[:40]]
+    return (f"📂 <b>Testlar ({len(files)})</b>\nYangi qo'shish yoki o'chirish uchun bosing:",
+            _with_back(rows))
 
 
 # ----------------------------------------------------------------- majburiy obuna

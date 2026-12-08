@@ -109,6 +109,25 @@ def parse_block(block: list[str]) -> dict | None:
     return {"question": question, "options": new_options, "correct": new_correct}
 
 
+def save_test(subject: str, text: str) -> tuple[str, int]:
+    """Test matnini (format: savol / +to'g'ri / =xato×3 / bo'sh qator) faylga saqlaydi.
+    Yaroqli savol topilmasa — faylni o'chiradi va (\"\", 0) qaytaradi."""
+    filename, path = unique_path(subject)
+    try:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+        questions = load_tests(path)
+    except OSError:
+        return "", 0
+    if not questions:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+        return "", 0
+    return filename, len(questions)
+
+
 def load_tests(filepath: str) -> list[dict]:
     if filepath.endswith(".docx"):
         try:

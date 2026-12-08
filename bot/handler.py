@@ -20,6 +20,9 @@ GEN: dict[str, dict] = {}
 # Vosita/hujjat generatsiyasi holati (mavzu kutilmoqda): chat_id -> {"key": "tool:...|doc:..."}
 JOB: dict[str, dict] = {}
 
+# AI test yaratish holati (admin mavzu kutilmoqda): chat_id -> True
+TGEN: dict[str, bool] = {}
+
 # Mijozga ko'rsatiladigan umumiy texnik xato (xom xato/kalit/URL hech qachon ko'rinmaydi).
 USER_BUSY = ("⚠️ Hurmatli mijoz, xizmatda vaqtincha texnik nosozlik yuz berdi.\n"
              "Tez orada hal qilinadi — biroz o'tib qayta urinib ko'ring. Noqulaylik uchun uzr. 🙏")
@@ -130,6 +133,7 @@ async def _on_message(tg: Telegram, db, msg: dict) -> None:
         UPLOAD.pop(chat_id, None)
         GEN.pop(chat_id, None)
         JOB.pop(chat_id, None)
+        TGEN.pop(chat_id, None)
 
     # test fayl yuklash (private, upload rejimi)
     if msg.get("document") and chat_type == "private" and UPLOAD.get(chat_id, {}).get("step") == "wait_file":
@@ -159,6 +163,13 @@ async def _on_message(tg: Telegram, db, msg: dict) -> None:
         key = JOB.pop(chat_id)["key"]
         await db.commit()  # generatsiya uzoq — tranzaksiyani ushlab turmaymiz
         await _run_job(tg, chat_id, key, text.strip())
+        return
+
+    # AI test mavzusi (admin «🤖 AI yaratadi» ni bosgan)
+    if chat_type == "private" and TGEN.get(chat_id) and text and not text.startswith("/"):
+        TGEN.pop(chat_id, None)
+        await db.commit()
+        await _run_test_gen(tg, chat_id, text.strip())
         return
 
     # buyruqlar (guruhda @botname qo'shiladi — tozalaymiz)
@@ -438,6 +449,27 @@ async def _on_callback(tg: Telegram, db, cq: dict) -> None:
     if (chat.get("type")) == "private":
         await dbm.upsert_user(db, chat_id, frm)
 
+    # test qo'shish (UPLOAD/AI holati handler'da — admin modulida emas)
+    if data.startswith("adm:tadd:"):
+        if not await admin.is_admin(db, chat_id):
+            await tg.answer_callback(cq_id)
+            return
+        kind = data.split(":")[2]
+        await tg.answer_callback(cq_id)
+        if kind == "file":
+            UPLOAD[chat_id] = {"step": "wait_file"}
+            await tg.send_message(chat_id, "📎 <b>.txt yoki .docx</b> test faylini yuboring.\n\n"
+                                           "Format: har bir savol, keyin 4 variant — to'g'risi oldida "
+                                           "<code>+</code>, xatolari oldida <code>=</code>, savollar orasida bo'sh qator.")
+        else:  # ai
+            if not ai.has_any_key():
+                await tg.send_message(chat_id, "❌ AI sozlanmagan — avval 🤖 AI provayderlar bo'limida kalit qo'shing.")
+                return
+            TGEN[chat_id] = True
+            await tg.send_message(chat_id, "🤖 Test <b>mavzusini</b> yozing (masalan «O'zbekiston tarixi, 10 savol»).\n"
+                                           "AI avtomatik savol-javob tuzadi.")
+        return
+
     if data.startswith("adm:"):
         if await admin.handle_callback(tg, db, chat_id, message_id, data):
             await tg.answer_callback(cq_id)
@@ -586,6 +618,72 @@ async def _run_job(tg: Telegram, chat_id: str, key: str, topic: str) -> None:
         log.exception("job xato: %s / %s", key, topic)
         await done(USER_BUSY)
         await _notify_admins(tg, f"Texnik xato ({label} · «{topic}»): {type(e).__name__}: {e}")
+
+
+_TEST_SYS = (
+    "Sen o'zbek tilida test (viktorina) savollari tuzasan. Faqat JSON massiv qaytar: "
+    '[{"q":"savol matni","correct":"to\'g\'ri javob","wrong":["xato1","xato2","xato3"]}]. '
+    "Qoidalar: 10 ta savol (so'ralsa boshqacha son); har birida aniq bitta to'g'ri javob va "
+    "3 ta ishonarli noto'g'ri variant; variantlar qisqa; savollar mavzuni qamrab olsin, takrorlanmasin."
+)
+
+
+def _parse_test_topic(raw: str) -> tuple[str, int]:
+    """«Mavzu, 15 savol» dan mavzu va sonni ajratadi (standart 10)."""
+    n = 10
+    m = re.search(r"(\d{1,2})\s*(?:ta|savol|question)?", raw)
+    if m:
+        n = max(3, min(30, int(m.group(1))))
+    topic = re.sub(r"[,\-|]*\s*\d{1,2}\s*(?:ta|savol|question).*$", "", raw, flags=re.IGNORECASE).strip()
+    return (topic or raw).strip(), n
+
+
+async def _run_test_gen(tg: Telegram, chat_id: str, raw: str) -> None:
+    """AI test yaratadi, format D faylini saqlaydi, natijani ko'rsatadi."""
+    topic, n = _parse_test_topic(raw)
+    if len(topic) < 3:
+        await tg.send_message(chat_id, "❗ Mavzu juda qisqa. Qaytadan urinib ko'ring.")
+        return
+    wait = await tg.send_message(chat_id, f"⏳ <b>{topic}</b> bo'yicha {n} ta test savoli tuzilyapti…")
+    msg_id = (wait or {}).get("result", {}).get("message_id")
+
+    async def done(t: str) -> None:
+        if msg_id:
+            await tg.edit_message(chat_id, msg_id, t)
+        else:
+            await tg.send_message(chat_id, t)
+
+    try:
+        data = await ai.complete(_TEST_SYS, f"Mavzu: {topic}. {n} ta savol.", json_mode=True,
+                                 temperature=0.7, max_tokens=4096)
+        if isinstance(data, dict):
+            data = data.get("items") or next((v for v in data.values() if isinstance(v, list)), [])
+        blocks = []
+        for it in (data or []):
+            if not isinstance(it, dict):
+                continue
+            q = (it.get("q") or it.get("question") or "").strip()
+            correct = (it.get("correct") or "").strip()
+            wrong = [str(w).strip() for w in (it.get("wrong") or []) if str(w).strip()][:3]
+            if q and correct and len(wrong) == 3:
+                blocks.append(q + "\n+" + correct + "\n" + "\n".join("=" + w for w in wrong))
+        if len(blocks) < 3:
+            await done("❌ Test tuzilmadi, mavzuni aniqroq yozib ko'ring.")
+            return
+        filename, count = quiz.save_test(topic, "\n\n".join(blocks) + "\n")
+        if not count:
+            await done("❌ Test saqlanmadi (format xatosi), qayta urinib ko'ring.")
+            return
+        await done(f"✅ Test tayyor!\n📄 <b>{filename}</b> · {count} ta savol\n"
+                   "Foydalanuvchilar «🧠 Quiz / Test» orqali ishlaydi.")
+    except ai.ProviderError as e:
+        log.warning("test-gen provayder xato (%s): %s", topic, e)
+        await done(USER_BUSY)
+        await _notify_admins(tg, f"AI provayder (Test · «{topic}»): {e}")
+    except Exception as e:  # noqa: BLE001
+        log.exception("test-gen xato: %s", topic)
+        await done(USER_BUSY)
+        await _notify_admins(tg, f"Texnik xato (Test · «{topic}»): {type(e).__name__}: {e}")
 
 
 # ===================== dispatch =====================
