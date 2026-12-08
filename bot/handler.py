@@ -28,22 +28,10 @@ _SLIDE_STYLES = {
 }
 
 
-# Telefon raqamini qo'lda yozish kutilayotgan chatlar (inline oqim — reply-keyboardsiz).
-PHONE: set[str] = set()
-_PHONE_RE = re.compile(r"[+()\-\s]")
-
-
-def phone_keyboard() -> dict:
-    """Inline — chat ustidagi reply-keyboard emas."""
-    return {"inline_keyboard": [[{"text": "📱 Telefon raqamni yuborish", "callback_data": "ask_phone"}]]}
-
-
-def _valid_phone(raw: str) -> str | None:
-    digits = _PHONE_RE.sub("", raw)
-    if raw.strip().startswith("+"):
-        digits = "+" + digits.lstrip("+")
-    core = digits.lstrip("+")
-    return digits if core.isdigit() and 7 <= len(core) <= 15 else None
+def contact_keyboard() -> dict:
+    """Pastki tugma — bosilganda Telegram telefon raqamini avtomatik ulashadi (request_contact)."""
+    return {"keyboard": [[{"text": "📞 Telefon raqamni ulashish", "request_contact": True}]],
+            "resize_keyboard": True, "one_time_keyboard": True}
 
 
 async def _home(tg: Telegram, chat_id: str, greeting: bool = False, is_admin: bool = False) -> None:
@@ -79,21 +67,6 @@ async def _on_message(tg: Telegram, db, msg: dict) -> None:
         await _after_gate(tg, db, chat_id, uid)
         return
 
-    # telefon raqamni qo'lda yozish (inline oqim)
-    if chat_id in PHONE and text and not text.startswith("/"):
-        phone = _valid_phone(text)
-        if not phone:
-            await tg.send_message(chat_id, "❗ Raqam noto'g'ri. Masalan: <code>+998901234567</code>")
-            return
-        PHONE.discard(chat_id)
-        await dbm.upsert_user(db, chat_id, frm)
-        u = (await db.scalars(dbm.select(dbm.User).where(dbm.User.chat_id == chat_id))).first()
-        if u is not None:
-            u.phone = phone
-        await tg.send_message(chat_id, "✅ Raqamingiz qabul qilindi! 🎉")
-        await _after_gate(tg, db, chat_id, uid)
-        return
-
     # guruhdagi hujjat/testlar emas — faqat private'da yozib boramiz
     if chat_type == "private":
         await dbm.upsert_user(db, chat_id, frm)
@@ -124,7 +97,7 @@ async def _on_message(tg: Telegram, db, msg: dict) -> None:
         u = (await db.scalars(dbm.select(dbm.User).where(dbm.User.chat_id == chat_id))).first()
         if chat_type == "private" and (u is None or not u.phone):
             await tg.send_message(chat_id, "✨ Xush kelibsiz! To'liq foydalanish uchun telefon raqamingizni "
-                                           "yuboring 👇", reply_markup=phone_keyboard())
+                                           "ulashing 👇", reply_markup=contact_keyboard())
             return
         await _after_gate(tg, db, chat_id, uid)
     elif text in ("/admin", "/boshqaruv") and await admin.is_admin(db, chat_id):
@@ -137,7 +110,6 @@ async def _on_message(tg: Telegram, db, msg: dict) -> None:
         admin.PENDING.pop(chat_id, None)
         UPLOAD.pop(chat_id, None)
         GEN.pop(chat_id, None)
-        PHONE.discard(chat_id)
         await tg.send_message(chat_id, "Bekor qilindi.")
     elif text == "/mystats":
         await _mystats(tg, db, chat_id)
@@ -162,6 +134,13 @@ async def _on_message(tg: Telegram, db, msg: dict) -> None:
             await tg.send_message(chat_id, "❗ Hozir test yo'q.")
     elif text in ("/menu", "🏠 Bosh menyu") and chat_type == "private":
         await _home(tg, chat_id)
+    elif chat_type == "private" and text == menu.ADMIN_LABEL and await admin.is_admin(db, chat_id):
+        await admin.panel(tg, chat_id, db)
+    elif chat_type == "private" and menu.key_for_label(text):
+        # navigatsiya tugmasi bosildi (reply-keyboard matn yuboradi)
+        if not await quiz.gate(tg, db, chat_id, uid):
+            return
+        await _on_action(tg, db, chat_id, uid, menu.key_for_label(text))
     elif chat_type == "private":
         await _home(tg, chat_id)
 
@@ -307,13 +286,6 @@ async def _on_callback(tg: Telegram, db, cq: dict) -> None:
             await tg.answer_callback(cq_id, "❌ Hali barcha kanallarga obuna bo'lmadingiz!", alert=True)
         return
 
-    if data == "ask_phone":
-        await tg.answer_callback(cq_id)
-        PHONE.add(chat_id)
-        await tg.send_message(chat_id, "📱 Telefon raqamingizni yozib yuboring "
-                                       "(masalan: <code>+998901234567</code>):")
-        return
-
     if data == "openadmin":
         await tg.answer_callback(cq_id)
         if await admin.is_admin(db, chat_id):
@@ -322,8 +294,8 @@ async def _on_callback(tg: Telegram, db, cq: dict) -> None:
 
     if data == "home":
         await tg.answer_callback(cq_id)
-        await tg.edit_message(chat_id, message_id, f"🏠 <b>{config.BRAND}</b> — bosh menyu",
-                              reply_markup=menu.main_keyboard(await admin.is_admin(db, chat_id)))
+        # navigatsiya paneli reply-keyboard — edit emas, yangi xabar bilan ko'rsatamiz
+        await _home(tg, chat_id, is_admin=await admin.is_admin(db, chat_id))
         return
 
     if data.startswith(("solo:", "group:")):

@@ -1,7 +1,7 @@
-"""Buyurtmachi menyusi — skrinshotlardagidek, tekis 2 ustunli chiroyli tugmalar.
+"""Buyurtmachi menyusi — doimiy pastki NAVIGATSIYA tugmalari (reply-keyboard), 2 ustun.
 
-Belgilangan (✓) funksiyalar: taqdimotlar, ilmiy ishlar, quiz/krosvord/infografika/insho,
-fayllar, balans. Generatsiya keyingi bosqichda OsonSlayd servislariga ulanadi.
+SlaydTop namunasidagidek: tugmalar pastda doimiy turadi, bosilganda matn yuboradi.
+handler matnni `LABELS` orqali `key` ga xaritalaydi (act: callback emas).
 """
 from __future__ import annotations
 
@@ -27,26 +27,35 @@ FUNCTIONS: List[dict] = [
     {"key": "u:free", "label": "🆓 Bepul olish"},
 ]
 SETTINGS = {"key": "u:settings", "label": "⚙️ Sozlamalar"}
+ADMIN_LABEL = "🛠 Admin panel"
 
 ALL: Dict[str, str] = {it["key"]: it["label"] for it in FUNCTIONS}
 ALL[SETTINGS["key"]] = SETTINGS["label"]
 
+# teskari xarita: tugma matni -> key (navigatsiya tugmalari matn yuboradi)
+LABELS: Dict[str, str] = {label: key for key, label in ALL.items()}
+
 
 def main_keyboard(is_admin: bool = False) -> dict:
-    """Tekis 2 ustunli grid + Sozlamalar; admin bo'lsa pastda boshqaruv tugmasi."""
+    """Doimiy pastki navigatsiya paneli (reply-keyboard), 2 ustun."""
     rows: list = []
     row: list = []
     for it in FUNCTIONS:
-        row.append({"text": it["label"], "callback_data": f"act:{it['key']}"})
+        row.append({"text": it["label"]})
         if len(row) == 2:
             rows.append(row)
             row = []
     if row:
         rows.append(row)
-    rows.append([{"text": SETTINGS["label"], "callback_data": f"act:{SETTINGS['key']}"}])
+    rows.append([{"text": SETTINGS["label"]}])
     if is_admin:
-        rows.append([{"text": "🛠 Admin panel", "callback_data": "openadmin"}])
-    return {"inline_keyboard": rows}
+        rows.append([{"text": ADMIN_LABEL}])
+    return {"keyboard": rows, "resize_keyboard": True, "is_persistent": True}
+
+
+def key_for_label(text: str) -> str | None:
+    """Navigatsiya tugmasi matnidan key (yo'q bo'lsa None)."""
+    return LABELS.get((text or "").strip())
 
 
 def label_of(key: str) -> str:
