@@ -182,16 +182,31 @@ def _parse_topic(raw: str, default_n: int) -> tuple[str, int]:
     return raw.strip(), n
 
 
+_DESIGN_CHOICE_KB = {"inline_keyboard": [
+    [{"text": "✨ Avtomatik dizayn", "callback_data": "dz:mode:auto"}],
+    [{"text": "🎨 O'zim tanlayman", "callback_data": "dz:mode:pick"}],
+    [{"text": "⬅️ Ortga", "callback_data": "dz:cancel"}],
+]}
+
+
+async def _send_design_choice(tg: Telegram, chat_id: str, label: str) -> None:
+    await tg.send_message(chat_id, f"<b>{label}</b>\n\n🎨 Dizaynni qanday tanlaymiz?\n\n"
+                                   "• <b>✨ Avtomatik</b> — tizim mavzuga mos dizaynni o'zi topadi\n"
+                                   "• <b>🎨 O'zim tanlayman</b> — 26 dizayndan tanlaysiz",
+                          reply_markup=_DESIGN_CHOICE_KB)
+
+
 def _design_keyboard(idx: int) -> dict:
     total = designs.count()
     key = designs.keys()[idx]
     m = designs.meta(key)
     return {"inline_keyboard": [
-        [{"text": "✨ Avtomatik — mavzuga mos", "callback_data": "dz:auto"}],
         [{"text": "◀️", "callback_data": f"dz:p:{idx}"},
          {"text": f"{idx + 1}/{total}", "callback_data": "dz:x"},
          {"text": "▶️", "callback_data": f"dz:n:{idx}"}],
         [{"text": f"✅ Shu dizayn: {m['name']}", "callback_data": f"dz:ok:{idx}"}],
+        [{"text": "✨ Avtomatik", "callback_data": "dz:mode:auto"},
+         {"text": "⬅️ Ortga", "callback_data": "dz:back"}],
     ]}
 
 
@@ -399,9 +414,20 @@ async def _on_callback(tg: Telegram, db, cq: dict) -> None:
             idx = int(parts[2]) + (1 if sub == "n" else -1)
             await tg.answer_callback(cq_id)
             await _send_design(tg, chat_id, idx, message_id)
-        elif sub == "auto":
+        elif sub == "mode" and len(parts) == 3 and parts[2] == "auto":
             await tg.answer_callback(cq_id, "✨ Avtomatik")
             await _pick_design(tg, db, chat_id, "auto", "✨ Avtomatik (mavzuga mos)")
+        elif sub == "mode" and len(parts) == 3 and parts[2] == "pick":
+            await tg.answer_callback(cq_id)
+            await _send_design(tg, chat_id, 0)
+        elif sub == "back":
+            await tg.answer_callback(cq_id)
+            label = _SLIDE_STYLES.get(GEN.get(chat_id, {}).get("key", ""), ("Taqdimot",))[0]
+            await _send_design_choice(tg, chat_id, label)
+        elif sub == "cancel":
+            GEN.pop(chat_id, None)
+            await tg.answer_callback(cq_id, "Bekor qilindi")
+            await _home(tg, chat_id, is_admin=await admin.is_admin(db, chat_id))
         elif sub == "ok" and len(parts) == 3:
             idx = int(parts[2]) % designs.count()
             key = designs.keys()[idx]
@@ -430,9 +456,7 @@ async def _on_action(tg: Telegram, db, chat_id: str, uid: str, key: str) -> None
     if key in _SLIDE_STYLES:
         label, style, n = _SLIDE_STYLES[key]
         GEN[chat_id] = {"key": key, "style": style, "n": n, "design": None, "await_topic": False}
-        await tg.send_message(chat_id, f"<b>{label}</b>\n\n🎨 Avval <b>dizayn</b>ni tanlang "
-                                       "(◀️ ▶️ bilan ko'ring):")
-        await _send_design(tg, chat_id, 0)
+        await _send_design_choice(tg, chat_id, label)
         return
     if key == "u:balance":
         u = (await db.scalars(dbm.select(dbm.User).where(dbm.User.chat_id == chat_id))).first()

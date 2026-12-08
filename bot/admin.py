@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 from datetime import datetime, timezone
 
 from sqlalchemy import select
@@ -23,6 +24,30 @@ log = logging.getLogger("buyurtma.admin")
 
 # Egasining kutilayotgan kiritishi: chat_id -> rejim ("broadcast" | "search" | "channel" | "addadmin").
 PENDING: dict[str, str] = {}
+
+# Reklama qoralamasi (admin bo'yicha): {text, btn_text, url}.
+BC_DRAFT: dict[str, dict] = {}
+
+# Reklama shablonlari — tanlab, matn/tugma/URL ni tahrirlab yuboriladi.
+# {btn_text, url} bo'sh bo'lsa, xabar tugmasiz (oddiy) yuboriladi.
+BC_TEMPLATES: list[dict] = [
+    {"name": "📢 Kanalga taklif",
+     "text": "📢 <b>Rasmiy kanalimizga qo'shiling!</b>\n\nEng so'nggi testlar, yangiliklar va foydali "
+             "materiallar shu yerda. Obuna bo'ling va birinchilardan bo'lib xabardor bo'ling 👇",
+     "btn_text": "📢 Kanalga o'tish", "url": "https://t.me/"},
+    {"name": "🧠 Yangi test",
+     "text": "🧠 <b>Yangi test qo'shildi!</b>\n\nBilimingizni sinab ko'ring — hoziroq ishlang va "
+             "reytingdan joy oling. Omad! 🎯",
+     "btn_text": "🧠 Testni boshlash", "url": "https://t.me/"},
+    {"name": "🖥️ Taqdimot xizmati",
+     "text": "🖥️ <b>Bir daqiqada professional taqdimot!</b>\n\nMavzuni yozing — tizim mavzuga mos "
+             "dizayn tanlab, tayyor .pptx faylini beradi. Sinab ko'ring 🚀",
+     "btn_text": "🚀 Boshlash", "url": "https://t.me/"},
+    {"name": "🎁 Aksiya / e'lon",
+     "text": "🎁 <b>Maxsus taklif!</b>\n\nCheklangan muddatli aksiya — imkoniyatni boy bermang.",
+     "btn_text": "🎁 Batafsil", "url": "https://t.me/"},
+    {"name": "✍️ Bo'sh (o'zim yozaman)", "text": "", "btn_text": "", "url": ""},
+]
 
 
 async def is_admin(db, chat_id: str | int) -> bool:
@@ -69,12 +94,19 @@ def _back(cb: str = "adm:home") -> dict:
     return {"inline_keyboard": [[{"text": "⬅️ Orqaga", "callback_data": cb}]]}
 
 
+def _with_back(rows: list | None, cb: str = "adm:home") -> dict:
+    """Istalgan inline klaviaturaga «⬅️ Orqaga» qatorini qo'shadi."""
+    rows = list(rows or [])
+    rows.append([{"text": "⬅️ Orqaga", "callback_data": cb}])
+    return {"inline_keyboard": rows}
+
+
 async def open_section(tg: Telegram, db, chat_id: str, section: str) -> None:
     """Navigatsiya tugmasidan kelgan bo'limni ochadi (yangi xabar; nav panel pastda qoladi)."""
     if section == "prov":
         t, kb = await _providers_view(db)
     elif section == "users":
-        await tg.send_message(chat_id, await _users_view(db))
+        await tg.send_message(chat_id, await _users_view(db), reply_markup=_back())
         return
     elif section == "search":
         PENDING[str(chat_id)] = "search"
@@ -118,7 +150,7 @@ async def _providers_view(db) -> tuple[str, dict]:
         if ai.db_has_key(name):
             rows.append([{"text": f"⚙️ {name} model", "callback_data": f"adm:prov:mdl:{name}"},
                          {"text": f"🗑 {name} kalit", "callback_data": f"adm:prov:del:{name}"}])
-    return "\n".join(lines), {"inline_keyboard": rows}
+    return "\n".join(lines), _with_back(rows)
 
 
 async def _refresh_ai(db) -> None:
@@ -151,9 +183,9 @@ async def user_card(db, u: dbm.User) -> str:
 def _tests_view() -> tuple[str, dict]:
     files = quiz.list_test_files()
     if not files:
-        return "📂 Hozircha testlar yo'q. /test_qoshish orqali qo'shing.", None
+        return "📂 Hozircha testlar yo'q. /test_qoshish orqali qo'shing.", _with_back(None)
     rows = [[{"text": f"🗑 {f}", "callback_data": f"adm:tdel:{f}"}] for f in files[:40]]
-    return f"📂 <b>Testlar ({len(files)})</b>\nO'chirish uchun bosing:", {"inline_keyboard": rows}
+    return f"📂 <b>Testlar ({len(files)})</b>\nO'chirish uchun bosing:", _with_back(rows)
 
 
 # ----------------------------------------------------------------- majburiy obuna
@@ -164,7 +196,7 @@ async def _sub_view(db) -> tuple[str, dict]:
     for idx, ch in enumerate(channels):
         rows.append([{"text": f"🗑 {ch['id']}", "callback_data": f"adm:sub:del:{idx}"}])
     chans = "\n".join(f"• {c['id']} ({c['url']})" for c in channels) or "Kanal yo'q."
-    return f"📢 <b>Majburiy obuna</b>\nHolati: {'🟢 yoqilgan' if enabled else '🔴 o‘chiq'}\n\n{chans}", {"inline_keyboard": rows}
+    return f"📢 <b>Majburiy obuna</b>\nHolati: {'🟢 yoqilgan' if enabled else '🔴 o‘chiq'}\n\n{chans}", _with_back(rows)
 
 
 # ----------------------------------------------------------------- adminlar
@@ -178,16 +210,40 @@ async def _admins_view(db) -> tuple[str, dict]:
     rows = [[{"text": "➕ Admin qo'shish", "callback_data": "adm:admins:add"}]]
     for a in db_admins:
         rows.append([{"text": f"🗑 Olib tashlash: {a}", "callback_data": f"adm:admins:del:{a}"}])
-    return "\n".join(lines), {"inline_keyboard": rows}
+    return "\n".join(lines), _with_back(rows)
 
 
 # ----------------------------------------------------------------- reklama
+def _bc_templates_view() -> tuple[str, dict]:
+    rows = [[{"text": t["name"], "callback_data": f"adm:bc:tpl:{i}"}] for i, t in enumerate(BC_TEMPLATES)]
+    return ("📨 <b>Reklama yuborish</b>\n\nShablon tanlang — keyin matn, tugma va havolani tahrirlab "
+            "yuborasiz:", _with_back(rows))
+
+
+def _bc_composer_view(chat_id: str) -> tuple[str, dict]:
+    d = BC_DRAFT.get(str(chat_id)) or {"text": "", "btn_text": "", "url": ""}
+    text = d.get("text") or "<i>(matn yo'q)</i>"
+    btn = d.get("btn_text") or "—"
+    url = d.get("url") or "—"
+    preview = (f"👁 <b>Ko'rinishi:</b>\n\n{d.get('text') or '<i>(matn yo‘q)</i>'}\n"
+               f"{('🔘 [ ' + d['btn_text'] + ' ]') if d.get('btn_text') and d.get('url') else ''}\n\n"
+               f"— — —\n✏️ Matn, 🔗 tugma matni, 🌐 havolani o'zgartiring:")
+    rows = [
+        [{"text": "✏️ Matn", "callback_data": "adm:bc:edit:text"}],
+        [{"text": f"🔗 Tugma: {btn[:20]}", "callback_data": "adm:bc:edit:btn"},
+         {"text": f"🌐 URL: {url[:18]}", "callback_data": "adm:bc:edit:url"}],
+        [{"text": "🚫 Tugmasiz qilish", "callback_data": "adm:bc:nobtn"}],
+        [{"text": "✅ Hammaga yuborish", "callback_data": "adm:bc:send"}],
+    ]
+    return preview, _with_back(rows, "adm:bc")
+
+
 async def start_broadcast(tg: Telegram, chat_id: str) -> None:
-    PENDING[str(chat_id)] = "broadcast"
-    await tg.send_message(chat_id, "📣 Reklama matnini yuboring (HTML mumkin). Bekor: /bekor")
+    t, kb = _bc_templates_view()
+    await tg.send_message(chat_id, t, reply_markup=kb)
 
 
-async def run_broadcast(tg: Telegram, by_chat_id: str, text: str) -> dict:
+async def run_broadcast(tg: Telegram, by_chat_id: str, text: str, reply_markup: dict | None = None) -> dict:
     async with dbm.Session() as db:
         users = (await db.scalars(
             select(dbm.User).where(dbm.User.is_blocked.is_(False), dbm.User.is_stopped.is_(False)))).all()
@@ -199,7 +255,7 @@ async def run_broadcast(tg: Telegram, by_chat_id: str, text: str) -> dict:
     sent = failed = 0
     stopped: list[str] = []
     for i, u in enumerate(users):
-        res = await tg.send_message(u.chat_id, text)
+        res = await tg.send_message(u.chat_id, text, reply_markup=reply_markup)
         if res.get("ok"):
             sent += 1
         else:
@@ -257,12 +313,22 @@ async def handle_owner_text(tg: Telegram, db, chat_id: str, text: str, msg_id: i
             await ai.refresh_from_db(db)
             await tg.send_message(chat_id, f"✅ <b>{name}</b> model: <code>{ai.model_label(name)}</code>")
         return True
-    if mode == "broadcast":
+    if mode.startswith("bc_"):
+        field = mode.split("_", 1)[1]  # text | btn | url
         PENDING.pop(str(chat_id), None)
-        await db.commit()
-        await tg.send_message(chat_id, "📣 Yuborilyapti…")
-        r = await run_broadcast(tg, chat_id, text)
-        await tg.send_message(chat_id, f"✅ Tayyor. Jami {r['total']}, yuborildi {r['sent']}, yetmadi {r['failed']}.")
+        d = BC_DRAFT.setdefault(str(chat_id), {"text": "", "btn_text": "", "url": ""})
+        val = text.strip()
+        if field == "text":
+            d["text"] = val[:3500]
+        elif field == "btn":
+            d["btn_text"] = val[:40]
+        elif field == "url":
+            if not re.match(r"^https?://|^tg://|^https://t\.me/", val):
+                await tg.send_message(chat_id, "❌ Havola http(s):// yoki https://t.me/ bilan boshlanishi kerak.")
+                return True
+            d["url"] = val[:300]
+        t, kb = _bc_composer_view(chat_id)
+        await tg.send_message(chat_id, t, reply_markup=kb)
         return True
     if mode == "search":
         PENDING.pop(str(chat_id), None)
@@ -380,8 +446,45 @@ async def handle_callback(tg: Telegram, db, chat_id: str, message_id: int, data:
         await db.commit()
         t, kb = await _admins_view(db)
         await tg.edit_message(chat_id, message_id, t, reply_markup=kb)
-    elif action == "bc":
-        await start_broadcast(tg, chat_id)
+    elif action == "bc" and len(p) == 2:
+        t, kb = _bc_templates_view()
+        await tg.edit_message(chat_id, message_id, t, reply_markup=kb)
+    elif action == "bc" and p[2] == "tpl" and len(p) == 4:
+        i = int(p[3])
+        if 0 <= i < len(BC_TEMPLATES):
+            tpl = BC_TEMPLATES[i]
+            BC_DRAFT[str(chat_id)] = {"text": tpl["text"], "btn_text": tpl["btn_text"], "url": tpl["url"]}
+        t, kb = _bc_composer_view(chat_id)
+        await tg.edit_message(chat_id, message_id, t, reply_markup=kb)
+    elif action == "bc" and p[2] == "edit" and len(p) == 4:
+        field = p[3]  # text | btn | url
+        PENDING[str(chat_id)] = f"bc_{field}"
+        prompt = {"text": "✏️ Reklama <b>matnini</b> yuboring (HTML mumkin).",
+                  "btn": "🔗 <b>Tugma matnini</b> yuboring (masalan: «📢 Kanalga o'tish»).",
+                  "url": "🌐 <b>Havolani</b> yuboring (masalan: https://t.me/kanal)."}.get(field, "Yuboring:")
+        await tg.edit_message(chat_id, message_id, f"{prompt}\nBekor: /bekor", reply_markup=_back("adm:bc:back"))
+    elif action == "bc" and p[2] == "back":
+        t, kb = _bc_composer_view(chat_id)
+        await tg.edit_message(chat_id, message_id, t, reply_markup=kb)
+    elif action == "bc" and p[2] == "nobtn":
+        d = BC_DRAFT.setdefault(str(chat_id), {"text": "", "btn_text": "", "url": ""})
+        d["btn_text"] = d["url"] = ""
+        t, kb = _bc_composer_view(chat_id)
+        await tg.edit_message(chat_id, message_id, t, reply_markup=kb)
+    elif action == "bc" and p[2] == "send":
+        d = BC_DRAFT.get(str(chat_id)) or {}
+        if not (d.get("text") or "").strip():
+            await tg.edit_message(chat_id, message_id, "❌ Matn bo'sh. Avval «✏️ Matn» ni to'ldiring.",
+                                  reply_markup=_back("adm:bc:back"))
+            return True
+        rm = None
+        if d.get("btn_text") and d.get("url"):
+            rm = {"inline_keyboard": [[{"text": d["btn_text"], "url": d["url"]}]]}
+        await tg.edit_message(chat_id, message_id, "📣 Yuborilyapti…")
+        r = await run_broadcast(tg, chat_id, d["text"], reply_markup=rm)
+        BC_DRAFT.pop(str(chat_id), None)
+        await tg.send_message(chat_id, f"✅ Tayyor. Jami {r['total']}, yuborildi {r['sent']}, yetmadi {r['failed']}.",
+                              reply_markup=_back())
     else:
         return False
     return True
