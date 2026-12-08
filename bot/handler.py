@@ -5,7 +5,7 @@ import logging
 import os
 import re
 
-from bot import admin, ai, bundles, config, db as dbm, designs, menu, pptx_build, quiz, slides
+from bot import admin, ai, bundles, config, db as dbm, designs, menu, partner, pptx_build, quiz, slides
 from bot.tg import Telegram
 
 log = logging.getLogger("buyurtma.handler")
@@ -79,14 +79,25 @@ async def _on_message(tg: Telegram, db, msg: dict) -> None:
     uid = str(frm.get("id") or chat_id)
     text = (msg.get("text") or "").strip()
 
-    # kontakt (telefon)
+    # kontakt (telefon) — ro'yxatdan o'tish yakunlanadi
     if msg.get("contact"):
         await dbm.upsert_user(db, chat_id, frm)
         u = (await db.scalars(dbm.select(dbm.User).where(dbm.User.chat_id == chat_id))).first()
-        if u is not None:
-            u.phone = msg["contact"].get("phone_number") or u.phone
+        phone = msg["contact"].get("phone_number")
+        if u is not None and phone:
+            u.phone = phone or u.phone
+        await db.commit()
+        # OsonSlayd bazasiga mirror (fire-and-forget; sozlanmagan bo'lsa no-op)
+        name = " ".join(x for x in (frm.get("first_name"), frm.get("last_name")) if x).strip() or (u.name if u else "")
+        partner.mirror_user(telegram_id=uid, name=name, username=frm.get("username") or "",
+                            phone=phone or (u.phone if u else ""))
         await tg.send_message(chat_id, "✅ Raqamingiz qabul qilindi! 🎉",
                               reply_markup={"remove_keyboard": True})
+        if config.OSONSLAYD_BOT_URL:
+            await tg.send_message(chat_id, "➕ <b>OsonSlayd</b> — hujjat, taqdimot va kurs ishlari uchun to'liq "
+                                           "platforma. Oching va bepul sinab ko'ring 👇",
+                                  reply_markup={"inline_keyboard": [[
+                                      {"text": "🚀 OsonSlayd'ni ochish", "url": config.OSONSLAYD_BOT_URL}]]})
         await _after_gate(tg, db, chat_id, uid)
         return
 
@@ -135,8 +146,10 @@ async def _on_message(tg: Telegram, db, msg: dict) -> None:
             return
         u = (await db.scalars(dbm.select(dbm.User).where(dbm.User.chat_id == chat_id))).first()
         if u is None or not u.phone:
+            note = ("\n\n<i>Eslatma: ro'yxatdan o'tganingizda ma'lumotlaringiz OsonSlayd xizmati bilan "
+                    "baham ko'rilishi mumkin.</i>" if partner.enabled() else "")
             await tg.send_message(chat_id, "✨ Xush kelibsiz! To'liq foydalanish uchun telefon raqamingizni "
-                                           "ulashing 👇", reply_markup=contact_keyboard())
+                                           f"ulashing 👇{note}", reply_markup=contact_keyboard())
             return
         await _after_gate(tg, db, chat_id, uid)
     elif cmd in ("/admin", "/boshqaruv") and is_private and await admin.is_admin(db, chat_id):

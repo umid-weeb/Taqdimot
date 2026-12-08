@@ -52,6 +52,15 @@ PROVIDER_ENV = {
 UNSPLASH_ACCESS_KEY = _clean(os.getenv("UNSPLASH_ACCESS_KEY"))
 PEXELS_API_KEY = _clean(os.getenv("PEXELS_API_KEY"))
 
+# --- OsonSlayd hamkorlik ulanishi (ixtiyoriy) ---
+# Har bir ro'yxatdan o'tgan user OsonSlayd bazasiga yuboriladi (ingest API). Sozlanmagan
+# bo'lsa — mutlaqo no-op (bot mustaqil ishlayveradi). URL + token ikkalasi kerak.
+PARTNER_INGEST_URL = _clean(os.getenv("PARTNER_INGEST_URL"))
+PARTNER_INGEST_TOKEN = _clean(os.getenv("PARTNER_INGEST_TOKEN"))
+PARTNER_SOURCE = _clean(os.getenv("PARTNER_SOURCE")) or "taqdimot"
+# OsonSlayd botiga deep-link (user to'g'ridan reachable bo'lishi uchun). Bo'lsa — taklif tugmasi.
+OSONSLAYD_BOT_URL = _clean(os.getenv("OSONSLAYD_BOT_URL"))
+
 
 def provider_key(name: str) -> str:
     return _clean(os.getenv(PROVIDER_ENV.get(name, ""), ""))
