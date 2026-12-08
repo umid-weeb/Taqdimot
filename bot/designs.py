@@ -435,8 +435,8 @@ def _editorial(dr, base, pal, title, subtitle, agenda, lab):
     dr.rectangle([PAD * SC, PAD * SC, (W - PAD) * SC, (PAD + 2) * SC], fill=pal.fg + (255,))
     _kicker(dr, (subtitle or "namuna slayd"), PAD, PAD + 12, pal.muted)
     dr.text(((W - PAD - 80) * SC, (PAD + 10) * SC), lab["count"], font=_mono(14 * SC), fill=pal.accent + (255,))
-    _title(dr, pal, title, PAD, PAD + 58, W * 0.56, 78, pal.fg, maxlines=2, min_size=40)
-    _photo(base, (W * 0.58, PAD + 52, W, H * 0.74), pal)
+    _title(dr, pal, title, PAD, PAD + 58, W * 0.50, 72, pal.fg, maxlines=3, min_size=34)
+    _photo(base, (W * 0.60, PAD + 52, W, H * 0.74), pal)
     nf = _mono(14 * SC)
     yf = _sans(16 * SC)
     for i, it in enumerate((agenda or _plan())[:3]):
