@@ -35,14 +35,21 @@ _db_flag: dict[str, str] = {}       # name -> "on" | "off" | "" (sozlanmagan)
 
 # Professional daraja uchun har provayderning kuchliroq modeli (standart).
 # Admin panel (aimodel_pro:<name>) yoki .env (<NAME>_PRO_MODEL) bilan almashtiriladi.
-# complete(pro=True) avval shuni sinaydi; model mavjud bo'lmasa (400/403/404) jim
-# asosiy modelга qaytadi — shuning uchun flash-only Gemini kaliti ham ishlayveradi.
+# complete(pro=True) avval shuni sinaydi; model mavjud emas yoki band bo'lsa
+# (400/403/404/429/503) jim asosiy modelга qaytadi — flash-only yoki kvotasi kam
+# Gemini kaliti ham ishlayveradi (pro va flash kvotalari alohida).
 _PRO_DEFAULTS = {
-    "gemini": "gemini-2.5-pro",
+    "gemini": "gemini-pro-latest",
     "deepseek": "deepseek-reasoner",
     "openai": "gpt-4o",
     "groq": "llama-3.3-70b-versatile",
     "anthropic": "claude-opus-4-1",
+}
+
+# Asosiy model band/mavjud emas bo'lsa oxirgi zaxira (shu provayder ichida).
+# Gemini: flash-latest ko'pincha 503 (overload) bo'ladi — lite har doim ochiq.
+_FALLBACK_MODELS = {
+    "gemini": ["gemini-flash-lite-latest"],
 }
 
 
@@ -98,7 +105,7 @@ _DEAD_STATUSES = {401, 402, 403}
 
 # Provayder -> (base_url, standart model, env-model-kaliti). Barchasi .env dan override qilsa bo'ladi.
 _DEFAULTS = {
-    "gemini": ("https://generativelanguage.googleapis.com/v1beta", "gemini-2.5-flash", "GEMINI_MODEL"),
+    "gemini": ("https://generativelanguage.googleapis.com/v1beta", "gemini-flash-latest", "GEMINI_MODEL"),
     "deepseek": ("https://api.deepseek.com", "deepseek-chat", "DEEPSEEK_MODEL"),
     "openai": ("https://api.openai.com/v1", "gpt-4o-mini", "OPENAI_MODEL"),
     "groq": ("https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", "GROQ_MODEL"),
@@ -314,26 +321,34 @@ async def complete(system: str, user: str, *, json_mode: bool = False,
     async with httpx.AsyncClient(timeout=TIMEOUT) as client:
         for p in provs:
             fn = _DISPATCH[p.kind]
-            # pro: kuchli model birinchi, so'ng asosiy model (shu provayder ichida)
-            attempts = [p.model]
+            # Model zanjiri (shu provayder ichida): [pro?] -> asosiy -> zaxira(lar).
+            # Biri mavjud emas yoki band bo'lsa (400/403/404/429/503) keyingisiga o'tadi;
+            # faqat zanjir tugagachгina provayder sovutiladi. Modellar kvotasi alohida.
+            attempts: list[str] = []
             if pro:
                 pm = _pro_model(p.name)
-                if pm and pm != p.model:
-                    attempts = [pm, p.model]
+                if pm:
+                    attempts.append(pm)
+            attempts.append(p.model)
+            for fb in _FALLBACK_MODELS.get(p.name, []):
+                if fb not in attempts:
+                    attempts.append(fb)
+            # takrorlarни olib tashlaymiz (tartibni saqlab)
+            attempts = list(dict.fromkeys(attempts))
             for mi, model in enumerate(attempts):
+                has_next = mi < len(attempts) - 1
                 prov = replace(p, model=model) if model != p.model else p
                 try:
                     text = await fn(client, prov, system, user, json_mode, temperature, max_tokens)
                     if not (text or "").strip():
                         raise AIError(f"{p.name}: bo'sh javob")
-                    log.info("AI ok: %s (%s%s)", p.name, model,
-                             " · pro" if pro and mi == 0 and len(attempts) > 1 else "")
+                    log.info("AI ok: %s (%s)", p.name, model)
                     return extract_json(text) if json_mode else text
                 except httpx.HTTPStatusError as e:
                     code = e.response.status_code
-                    # Kuchli model mavjud emas/yaroqsiz → jim asosiy modelга qaytadi
-                    if mi == 0 and len(attempts) > 1 and code in (400, 403, 404):
-                        log.info("pro model %s yo'q (HTTP %s) → asosiy model", model, code)
+                    # Model mavjud emas/yaroqsiz yoki band → zanjirdagi keyingi modelга o'tadi
+                    if has_next and code in (400, 403, 404, 429, 503):
+                        log.info("model %s ishlamadi (HTTP %s) → keyingi model", model, code)
                         continue
                     cd = DEAD_COOLDOWN if code in _DEAD_STATUSES else COOLDOWN
                     _cooldown[p.name] = time.time() + cd
