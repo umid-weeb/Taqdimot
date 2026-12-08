@@ -18,15 +18,17 @@ def contact_keyboard() -> dict:
             "resize_keyboard": True, "one_time_keyboard": True}
 
 
-async def _home(tg: Telegram, chat_id: str, greeting: bool = False) -> None:
+async def _home(tg: Telegram, chat_id: str, greeting: bool = False, is_admin: bool = False) -> None:
     text = config.WELCOME if greeting else f"🏠 <b>{config.BRAND}</b> — bosh menyu"
-    await tg.send_message(chat_id, text, reply_markup=menu.main_keyboard())
+    if is_admin:
+        text += "\n\n🛠 Siz adminsiz — pastdagi «Admin panel» yoki /admin."
+    await tg.send_message(chat_id, text, reply_markup=menu.main_keyboard(is_admin))
 
 
 async def _after_gate(tg: Telegram, db, chat_id: str, uid: str) -> None:
     """Obuna tekshirib, o'tsa menyu ko'rsatadi."""
     if await quiz.gate(tg, db, chat_id, uid):
-        await _home(tg, chat_id, greeting=True)
+        await _home(tg, chat_id, greeting=True, is_admin=await admin.is_admin(db, chat_id))
 
 
 # ===================== xabar =====================
@@ -58,8 +60,8 @@ async def _on_message(tg: Telegram, db, msg: dict) -> None:
         await _on_test_document(tg, chat_id, msg["document"])
         return
 
-    # egasining PENDING matni (broadcast/search/channel)
-    if config.is_owner(chat_id) and text and await admin.handle_owner_text(tg, db, chat_id, text):
+    # adminning PENDING matni (broadcast/search/channel/addadmin)
+    if text and await admin.is_admin(db, chat_id) and await admin.handle_owner_text(tg, db, chat_id, text):
         return
 
     # test uchun fan nomi
@@ -75,9 +77,11 @@ async def _on_message(tg: Telegram, db, msg: dict) -> None:
                                            "ulashing 👇", reply_markup=contact_keyboard())
             return
         await _after_gate(tg, db, chat_id, uid)
-    elif text in ("/admin", "/boshqaruv") and config.is_owner(chat_id):
+    elif text in ("/admin", "/boshqaruv") and await admin.is_admin(db, chat_id):
         await admin.panel(tg, chat_id, db)
-    elif text == "/reklama" and config.is_owner(chat_id):
+    elif text in ("/admin", "/boshqaruv"):
+        await tg.send_message(chat_id, "❌ Bu bo'lim faqat admin uchun.")
+    elif text == "/reklama" and await admin.is_admin(db, chat_id):
         await admin.start_broadcast(tg, chat_id)
     elif text == "/bekor":
         admin.PENDING.pop(chat_id, None)
@@ -198,19 +202,16 @@ async def _on_callback(tg: Telegram, db, cq: dict) -> None:
             await tg.answer_callback(cq_id, "❌ Hali barcha kanallarga obuna bo'lmadingiz!", alert=True)
         return
 
+    if data == "openadmin":
+        await tg.answer_callback(cq_id)
+        if await admin.is_admin(db, chat_id):
+            await admin.panel(tg, chat_id, db)
+        return
+
     if data == "home":
         await tg.answer_callback(cq_id)
         await tg.edit_message(chat_id, message_id, f"🏠 <b>{config.BRAND}</b> — bosh menyu",
-                              reply_markup=menu.main_keyboard())
-        return
-
-    if data.startswith("cat:"):
-        cat = data.split(":", 1)[1]
-        kb = menu.category_keyboard(cat)
-        await tg.answer_callback(cq_id)
-        if kb is not None:
-            title = menu.CATEGORIES.get(cat, ("Menyu", []))[0]
-            await tg.edit_message(chat_id, message_id, f"<b>{title}</b> — tanlang:", reply_markup=kb)
+                              reply_markup=menu.main_keyboard(await admin.is_admin(db, chat_id)))
         return
 
     if data.startswith(("solo:", "group:")):

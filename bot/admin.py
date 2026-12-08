@@ -21,8 +21,15 @@ from bot.tg import Telegram
 
 log = logging.getLogger("buyurtma.admin")
 
-# Egasining kutilayotgan kiritishi: chat_id -> rejim ("broadcast" | "search" | "channel").
+# Egasining kutilayotgan kiritishi: chat_id -> rejim ("broadcast" | "search" | "channel" | "addadmin").
 PENDING: dict[str, str] = {}
+
+
+async def is_admin(db, chat_id: str | int) -> bool:
+    """Ega: .env dagi doimiy adminlar yoki panelda qo'shilgan (DB) adminlar."""
+    if config.is_owner(chat_id):
+        return True
+    return str(chat_id) in await dbm.get_admins(db)
 
 
 def panel_keyboard() -> dict:
@@ -32,6 +39,7 @@ def panel_keyboard() -> dict:
         [{"text": "🔍 Foydalanuvchi qidirish", "callback_data": "adm:search"}],
         [{"text": "📂 Testlarni boshqarish", "callback_data": "adm:tests"}],
         [{"text": "📢 Majburiy obuna", "callback_data": "adm:sub"}],
+        [{"text": "👤 Adminlar", "callback_data": "adm:admins"}],
         [{"text": "📣 Reklama yuborish", "callback_data": "adm:bc"}],
     ]}
 
@@ -110,6 +118,21 @@ async def _sub_view(db) -> tuple[str, dict]:
     return f"📢 <b>Majburiy obuna</b>\nHolati: {'🟢 yoqilgan' if enabled else '🔴 o‘chiq'}\n\n{chans}", {"inline_keyboard": rows}
 
 
+# ----------------------------------------------------------------- adminlar
+async def _admins_view(db) -> tuple[str, dict]:
+    env_admins = sorted(config.ADMIN_CHAT_IDS)
+    db_admins = await dbm.get_admins(db)
+    lines = ["👤 <b>Adminlar</b>", "Doimiy (.env):"]
+    lines += [f"• <code>{a}</code>" for a in env_admins] or ["• —"]
+    lines.append("Qo'shilgan (panel):")
+    lines += [f"• <code>{a}</code>" for a in db_admins] or ["• —"]
+    rows = [[{"text": "➕ Admin qo'shish", "callback_data": "adm:admins:add"}]]
+    for a in db_admins:
+        rows.append([{"text": f"🗑 Olib tashlash: {a}", "callback_data": f"adm:admins:del:{a}"}])
+    rows.append([{"text": "⬅️ Orqaga", "callback_data": "adm:home"}])
+    return "\n".join(lines), {"inline_keyboard": rows}
+
+
 # ----------------------------------------------------------------- reklama
 async def start_broadcast(tg: Telegram, chat_id: str) -> None:
     PENDING[str(chat_id)] = "broadcast"
@@ -184,12 +207,23 @@ async def handle_owner_text(tg: Telegram, db, chat_id: str, text: str) -> bool:
         await db.commit()
         await tg.send_message(chat_id, f"✅ Kanal qo'shildi: {cid}")
         return True
+    if mode == "addadmin":
+        PENDING.pop(str(chat_id), None)
+        new_id = text.strip().lstrip("@")
+        if not new_id.isdigit():
+            await tg.send_message(chat_id, "❌ Telegram ID raqam bo'lishi kerak (masalan 5329369703). "
+                                           "Foydalanuvchi @userinfobot dan oladi.")
+            return True
+        await dbm.add_admin(db, new_id)
+        await db.commit()
+        await tg.send_message(chat_id, f"✅ Admin qo'shildi: <code>{new_id}</code>. Endi u /admin dan foydalana oladi.")
+        return True
     return False
 
 
 # ----------------------------------------------------------------- callback
 async def handle_callback(tg: Telegram, db, chat_id: str, message_id: int, data: str) -> bool:
-    if not data.startswith("adm:") or not config.is_owner(chat_id):
+    if not data.startswith("adm:") or not await is_admin(db, chat_id):
         return False
     p = data.split(":")
     action = p[1] if len(p) > 1 else ""
@@ -240,6 +274,18 @@ async def handle_callback(tg: Telegram, db, chat_id: str, message_id: int, data:
             await quiz.save_channels(db, channels)
             await db.commit()
         t, kb = await _sub_view(db)
+        await tg.edit_message(chat_id, message_id, t, reply_markup=kb)
+    elif action == "admins" and len(p) == 2:
+        t, kb = await _admins_view(db)
+        await tg.edit_message(chat_id, message_id, t, reply_markup=kb)
+    elif action == "admins" and len(p) >= 3 and p[2] == "add":
+        PENDING[str(chat_id)] = "addadmin"
+        await tg.edit_message(chat_id, message_id, "👤 Yangi adminning Telegram ID'sini yuboring "
+                              "(@userinfobot dan). Bekor: /bekor", reply_markup=_back("adm:admins"))
+    elif action == "admins" and len(p) == 4 and p[2] == "del":
+        await dbm.remove_admin(db, p[3])
+        await db.commit()
+        t, kb = await _admins_view(db)
         await tg.edit_message(chat_id, message_id, t, reply_markup=kb)
     elif action == "bc":
         await start_broadcast(tg, chat_id)

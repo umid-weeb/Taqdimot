@@ -128,3 +128,27 @@ async def bump_stats(db: AsyncSession, chat_id: str, *, correct: int = 0, finish
         return
     u.correct_answers += correct
     u.tests_passed += finished
+
+
+async def get_admins(db: AsyncSession) -> list[str]:
+    """Ish vaqtida qo'shilgan adminlar (DB). .env dagilar bundan tashqari, doimiy."""
+    import json
+    raw = await get_setting(db, "admins", "[]")
+    try:
+        return [str(x) for x in json.loads(raw)]
+    except ValueError:
+        return []
+
+
+async def add_admin(db: AsyncSession, chat_id: str) -> None:
+    import json
+    cur = await get_admins(db)
+    if str(chat_id) not in cur:
+        cur.append(str(chat_id))
+        await set_setting(db, "admins", json.dumps(cur))
+
+
+async def remove_admin(db: AsyncSession, chat_id: str) -> None:
+    import json
+    cur = [x for x in await get_admins(db) if x != str(chat_id)]
+    await set_setting(db, "admins", json.dumps(cur))
