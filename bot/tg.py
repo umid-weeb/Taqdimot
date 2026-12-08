@@ -81,6 +81,37 @@ class Telegram:
     async def delete_message(self, chat_id: str | int, message_id: int) -> dict:
         return await self.call("deleteMessage", chat_id=chat_id, message_id=message_id)
 
+    async def send_photo(self, chat_id: str | int, photo: bytes, caption: str = "",
+                         reply_markup: dict | None = None) -> dict:
+        """Rasm yuborish (multipart)."""
+        import json as _j
+        url = API.format(token=self.token, method="sendPhoto")
+        data = {"chat_id": str(chat_id), "caption": caption, "parse_mode": "HTML"}
+        if reply_markup is not None:
+            data["reply_markup"] = _j.dumps(reply_markup)
+        try:
+            resp = await self.client.post(url, data=data, files={"photo": ("preview.png", photo, "image/png")})
+            return resp.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            log.warning("sendPhoto xato: %s", exc)
+            return {"ok": False, "description": str(exc)}
+
+    async def edit_message_media(self, chat_id: str | int, message_id: int, photo: bytes,
+                                 caption: str = "", reply_markup: dict | None = None) -> dict:
+        """Xabardagi rasmni almashtirish (karusel ◀️▶️)."""
+        import json as _j
+        url = API.format(token=self.token, method="editMessageMedia")
+        media = {"type": "photo", "media": "attach://photo", "caption": caption, "parse_mode": "HTML"}
+        data = {"chat_id": str(chat_id), "message_id": str(message_id), "media": _j.dumps(media)}
+        if reply_markup is not None:
+            data["reply_markup"] = _j.dumps(reply_markup)
+        try:
+            resp = await self.client.post(url, data=data, files={"photo": ("preview.png", photo, "image/png")})
+            return resp.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            log.warning("editMessageMedia xato: %s", exc)
+            return {"ok": False, "description": str(exc)}
+
     async def send_document(self, chat_id: str | int, content: bytes, filename: str,
                             caption: str = "") -> dict:
         """Fayl (bayt) yuborish — multipart. 429 bo'lsa bir marta kutib qayta uradi."""

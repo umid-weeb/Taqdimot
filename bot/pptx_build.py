@@ -13,6 +13,8 @@ from pptx.dml.color import RGBColor
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.util import Emu, Pt
 
+from . import designs
+
 log = logging.getLogger("buyurtma.pptx")
 
 # 16:9
@@ -21,14 +23,35 @@ SLIDE_W = int(13.333 * EMU)
 SLIDE_H = int(7.5 * EMU)
 MARGIN = int(0.6 * EMU)
 
-# Tiniq, "AI-look" bo'lmagan palitra (OsonSlayd monoxrom yondashuviga mos).
-INK = RGBColor(0x11, 0x18, 0x27)      # deyarli qora matn
-MUTED = RGBColor(0x5B, 0x64, 0x72)    # ikkilamchi matn
-ACCENT = RGBColor(0x2F, 0x6F, 0xED)   # bitta urg'u rangi
-CARD_BG = RGBColor(0xF2, 0xF4, 0xF7)  # xira kulrang yuza
-LINE = RGBColor(0xDD, 0xE1, 0xE8)
+# Palitra — build() da tanlangan dizayndan o'rnatiladi (standart: minimal).
 WHITE = RGBColor(0xFF, 0xFF, 0xFF)
 FONT = "Calibri"
+INK = RGBColor(0x11, 0x18, 0x27)
+MUTED = RGBColor(0x5B, 0x64, 0x72)
+ACCENT = RGBColor(0x2F, 0x6F, 0xED)
+CARD_BG = RGBColor(0xF2, 0xF4, 0xF7)
+LINE = RGBColor(0xDD, 0xE1, 0xE8)
+BG = WHITE
+CLOSING_BG = RGBColor(0x11, 0x18, 0x27)
+CLOSING_FG = WHITE
+
+
+def _rgb(hx: str) -> RGBColor:
+    hx = hx.lstrip("#")
+    return RGBColor(int(hx[0:2], 16), int(hx[2:4], 16), int(hx[4:6], 16))
+
+
+def _apply(design: dict) -> None:
+    """Dizayn palitrasini modul global ranglariga o'rnatadi (build boshida)."""
+    global INK, MUTED, ACCENT, CARD_BG, LINE, BG, CLOSING_BG, CLOSING_FG
+    INK = _rgb(design["ink"])
+    MUTED = _rgb(design["muted"])
+    ACCENT = _rgb(design["accent"])
+    CARD_BG = _rgb(design["card"])
+    LINE = _rgb(design["line"])
+    BG = _rgb(design["bg"])
+    CLOSING_BG = _rgb(design["cbg"])
+    CLOSING_FG = _rgb(design["cfg"])
 
 
 def _txt(slide, lx, t, w, h):
@@ -81,7 +104,7 @@ def _title_bar(slide, text, accent=True):
 
 # --------------------------- layout chizuvchilar ---------------------------
 def _draw_title(slide, s):
-    _rect(slide, 0, 0, SLIDE_W, SLIDE_H, WHITE)
+    _rect(slide, 0, 0, SLIDE_W, SLIDE_H, BG)
     title = _first_text(s, "title") or s.get("_title", "Taqdimot")
     sub = _first_text(s, "subtitle")
     _, tf = _txt(slide, MARGIN, int(2.6 * EMU), SLIDE_W - 2 * MARGIN, int(1.6 * EMU))
@@ -212,7 +235,7 @@ def _draw_table(slide, s):
 
 
 def _draw_quote(slide, s):
-    _rect(slide, 0, 0, SLIDE_W, SLIDE_H, WHITE)
+    _rect(slide, 0, 0, SLIDE_W, SLIDE_H, BG)
     q = next(iter(_elements_by(s, "quote")), None)
     text = (q or {}).get("text", "") or _first_text(s, "body")
     author = (q or {}).get("author", "")
@@ -229,19 +252,19 @@ def _draw_quote(slide, s):
 
 
 def _draw_closing(slide, s):
-    _rect(slide, 0, 0, SLIDE_W, SLIDE_H, INK)
+    _rect(slide, 0, 0, SLIDE_W, SLIDE_H, CLOSING_BG)
     title = _first_text(s, "title") or "Rahmat!"
     sub = _first_text(s, "subtitle")
     _, tf = _txt(slide, MARGIN, int(2.8 * EMU), SLIDE_W - 2 * MARGIN, int(1.5 * EMU))
     tf.vertical_anchor = MSO_ANCHOR.MIDDLE
     p = tf.paragraphs[0]
     p.alignment = PP_ALIGN.CENTER
-    _set(p.add_run(), title, 40, WHITE, bold=True)
+    _set(p.add_run(), title, 40, CLOSING_FG, bold=True)
     if sub:
         _, tf2 = _txt(slide, MARGIN, int(4.3 * EMU), SLIDE_W - 2 * MARGIN, int(1.0 * EMU))
         p2 = tf2.paragraphs[0]
         p2.alignment = PP_ALIGN.CENTER
-        _set(p2.add_run(), sub, 20, RGBColor(0xB8, 0xC0, 0xCC))
+        _set(p2.add_run(), sub, 20, MUTED)
 
 
 def _two_column(slide, s):
@@ -255,8 +278,9 @@ _DRAW = {
 }
 
 
-def build(deck: dict) -> bytes:
-    """deck {title, slides:[{layout, elements}]} -> .pptx baytlari."""
+def build(deck: dict, design_key: str | None = None) -> bytes:
+    """deck {title, slides:[{layout, elements}]} -> .pptx baytlari. design_key — palitra."""
+    _apply(designs.get(design_key))
     prs = Presentation()
     prs.slide_width = Emu(SLIDE_W)
     prs.slide_height = Emu(SLIDE_H)
@@ -268,6 +292,7 @@ def build(deck: dict) -> bytes:
         layout = s.get("layout", "bullets")
         if idx == 0 and layout not in ("title",):
             s = {**s, "_title": title}
+        _rect(slide, 0, 0, SLIDE_W, SLIDE_H, BG)  # tema foni (barcha slayd)
         draw = _DRAW.get(layout, _draw_bullets)
         try:
             draw(slide, s)
