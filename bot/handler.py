@@ -374,13 +374,21 @@ async def _on_callback(tg: Telegram, db, cq: dict) -> None:
         elif sub == "ok" and len(parts) == 3:
             idx = int(parts[2]) % len(designs.DESIGNS)
             d = designs.DESIGNS[idx]
-            if chat_id in GEN:
-                GEN[chat_id]["design"] = d["key"]
-                GEN[chat_id]["await_topic"] = True
             await tg.answer_callback(cq_id, f"✅ {d['name']}")
-            await tg.send_message(chat_id, f"🎨 Dizayn: <b>{d['name']}</b>\n\nEndi taqdimot <b>mavzusini</b> yozing "
-                                           "(masalan: «Raqamli iqtisodiyot»).\nIxtiyoriy: «Amir Temur, 12 slayd».\n"
-                                           "/bekor — bekor qilish.")
+            if not ai.configured_names():
+                hint = ("Admin panel → «🤖 AI provayderlar» dan AI kaliti qo'ying va yoqing."
+                        if await admin.is_admin(db, chat_id)
+                        else "Admin hali AI provayderini yoqmagan.")
+                await tg.send_message(chat_id, f"🎨 Dizayn: <b>{d['name']}</b> tanlandi.\n\n"
+                                               f"⚠️ Lekin AI hali ulanmagan. {hint}")
+                GEN.pop(chat_id, None)
+            else:
+                if chat_id in GEN:
+                    GEN[chat_id]["design"] = d["key"]
+                    GEN[chat_id]["await_topic"] = True
+                await tg.send_message(chat_id, f"🎨 Dizayn: <b>{d['name']}</b>\n\nEndi taqdimot <b>mavzusini</b> "
+                                               "yozing (masalan: «Raqamli iqtisodiyot»).\n"
+                                               "Ixtiyoriy: «Amir Temur, 12 slayd».\n/bekor — bekor qilish.")
         else:
             await tg.answer_callback(cq_id)
         return
@@ -402,12 +410,6 @@ async def _on_action(tg: Telegram, db, chat_id: str, uid: str, key: str) -> None
         return
     if key in _SLIDE_STYLES:
         label, style, n = _SLIDE_STYLES[key]
-        if not ai.configured_names():
-            hint = ("Admin panel → «🤖 AI provayderlar» dan AI kaliti qo'ying va yoqing."
-                    if await admin.is_admin(db, chat_id)
-                    else "Admin hali AI provayderini yoqmagan.")
-            await tg.send_message(chat_id, f"⚠️ AI hali ulanmagan. {hint}")
-            return
         GEN[chat_id] = {"key": key, "style": style, "n": n, "design": None, "await_topic": False}
         await tg.send_message(chat_id, f"<b>{label}</b>\n\n🎨 Avval <b>dizayn</b>ni tanlang "
                                        "(◀️ ▶️ bilan ko'ring):")
