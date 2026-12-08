@@ -20,6 +20,19 @@ GEN: dict[str, dict] = {}
 # Vosita/hujjat generatsiyasi holati (mavzu kutilmoqda): chat_id -> {"key": "tool:...|doc:..."}
 JOB: dict[str, dict] = {}
 
+# Mijozga ko'rsatiladigan umumiy texnik xato (xom xato/kalit/URL hech qachon ko'rinmaydi).
+USER_BUSY = ("⚠️ Hurmatli mijoz, xizmatda vaqtincha texnik nosozlik yuz berdi.\n"
+             "Tez orada hal qilinadi — biroz o'tib qayta urinib ko'ring. Noqulaylik uchun uzr. 🙏")
+
+
+async def _notify_admins(tg: Telegram, detail: str) -> None:
+    """Texnik xatoni faqat adminlarga yuboradi (mijoz ko'rmaydi)."""
+    for cid in config.ADMIN_CHAT_IDS:
+        try:
+            await tg.send_message(cid, f"🛠 <b>Texnik xato (admin)</b>\n{detail}")
+        except Exception:  # noqa: BLE001
+            log.warning("admin xabari yuborilmadi: %s", cid)
+
 # Guruhdagi quiz qo'llanmasi (guruhda buyurtmachi menyusi ko'rsatilmaydi).
 GROUP_HELP = (
     "📌 <b>Quiz bot — guruh qo'llanmasi</b>\n\n"
@@ -318,16 +331,26 @@ async def _run_generation(tg: Telegram, chat_id: str, raw: str) -> None:
         if progress:
             await progress("Fayl yig'ilyapti…")
         data = pptx_build.build(deck, bundle_id, language="uz")
+    except ai.ProviderError as e:
+        log.warning("provayder xato (taqdimot · %s): %s", topic, e)
+        _say = (lambda t: tg.edit_message(chat_id, msg_id, t)) if msg_id else (lambda t: tg.send_message(chat_id, t))
+        await _say(USER_BUSY)
+        await _notify_admins(tg, f"AI provayder (Taqdimot · «{topic}»): {e}")
+        return
     except ai.AIError as e:
+        # Mazmunli, mijoz tuzata oladigan xato — xavfsiz ko'rsatiladi.
         if msg_id:
             await tg.edit_message(chat_id, msg_id, f"❌ {e}")
         else:
             await tg.send_message(chat_id, f"❌ {e}")
         return
-    except Exception:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001
         log.exception("generatsiya xato: %s", topic)
         if msg_id:
-            await tg.edit_message(chat_id, msg_id, "❌ Texnik xatolik. Birozdan keyin qayta urinib ko'ring.")
+            await tg.edit_message(chat_id, msg_id, USER_BUSY)
+        else:
+            await tg.send_message(chat_id, USER_BUSY)
+        await _notify_admins(tg, f"Texnik xato (Taqdimot · «{topic}»): {type(e).__name__}: {e}")
         return
 
     fname = re.sub(r"[^\w\s-]", "", topic)[:40].strip().replace(" ", "_") or "taqdimot"
@@ -552,11 +575,17 @@ async def _run_job(tg: Telegram, chat_id: str, key: str, topic: str) -> None:
             data, fname, caption = await docs.generate(key, topic)
             await tg.send_document(chat_id, data, fname, caption=caption)
             await done(f"✅ {label} tayyor! 🎉")
+    except ai.ProviderError as e:
+        log.warning("provayder xato (%s / %s): %s", key, topic, e)
+        await done(USER_BUSY)
+        await _notify_admins(tg, f"AI provayder ({label} · «{topic}»): {e}")
     except ai.AIError as e:
+        # Mazmunli, mijoz tuzata oladigan xato (mavzu qisqa va h.k.) — xavfsiz ko'rsatiladi.
         await done(f"❌ {e}")
-    except Exception:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001
         log.exception("job xato: %s / %s", key, topic)
-        await done("❌ Texnik xatolik. Birozdan keyin qayta urinib ko'ring.")
+        await done(USER_BUSY)
+        await _notify_admins(tg, f"Texnik xato ({label} · «{topic}»): {type(e).__name__}: {e}")
 
 
 # ===================== dispatch =====================

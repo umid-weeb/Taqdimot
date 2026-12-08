@@ -70,6 +70,8 @@ def _enabled(name: str) -> bool:
         return False
     # flag sozlanmagan: .env da kalit bo'lsa avtomatik yoqilgan (orqaga-moslik)
     return bool(config.provider_key(name)) and not _db_keys.get(name)
+
+
 COOLDOWN = 60.0          # oddiy xatolik
 DEAD_COOLDOWN = 900.0    # yomon kalit / kredit yo'q
 _DEAD_STATUSES = {401, 402, 403}
@@ -86,7 +88,14 @@ _OPENAI_COMPAT = {"deepseek", "openai", "groq"}
 
 
 class AIError(RuntimeError):
-    """Hamma provayder ishlamadi."""
+    """AI generatsiya xatosi. Odatda mijozga ko'rsatiladigan mazmunli xabar
+    (masalan: «mavzu juda qisqa») — chunki foydalanuvchi tuzatishi mumkin."""
+
+
+class ProviderError(AIError):
+    """Provayder/texnik nosozlik (kalit yo'q, 404/429/5xx, hammasi sovutilgan).
+    Mijozga XOM ko'rsatilmaydi — faqat adminга xabar beriladi, mijoz chiroyli
+    «tez orada hal qilinadi» xabarini ko'radi."""
 
 
 @dataclass
@@ -272,9 +281,9 @@ async def complete(system: str, user: str, *, json_mode: bool = False,
     provs = available()
     if not provs:
         if not has_any_key():
-            raise AIError("Hech qanday AI kalit sozlanmagan. buyurtma/.env ga GEMINI_API_KEY "
-                          "(yoki boshqa provayder kaliti) qo'ying.")
-        raise AIError("Barcha AI provayderlar vaqtincha sovutilgan, biroz keyin urinib ko'ring.")
+            raise ProviderError("Hech qanday AI kalit sozlanmagan. buyurtma/.env ga GEMINI_API_KEY "
+                                "(yoki boshqa provayder kaliti) qo'ying.")
+        raise ProviderError("Barcha AI provayderlar vaqtincha sovutilgan, biroz keyin urinib ko'ring.")
 
     last_err: Exception | None = None
     async with httpx.AsyncClient(timeout=TIMEOUT) as client:
@@ -296,4 +305,4 @@ async def complete(system: str, user: str, *, json_mode: bool = False,
                 _cooldown[p.name] = time.time() + COOLDOWN
                 last_err = e
                 log.warning("AI %s xato: %s", p.name, e)
-    raise AIError(f"Barcha provayderlar ishlamadi: {last_err}")
+    raise ProviderError(f"Barcha provayderlar ishlamadi: {last_err}")
