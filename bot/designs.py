@@ -12,6 +12,8 @@ fayllar avtomatik tozalanadi.
 from __future__ import annotations
 
 import logging
+import threading
+import os
 import math
 from functools import lru_cache
 from pathlib import Path
@@ -592,7 +594,9 @@ def _render_preview(key: str, path: Path) -> None:
     from PIL import Image
     b = bundles.get(key) or {}
     img = _compose(key, b.get("name", "Dizayn"), b.get("blurb") or "", _plan(), _PREVIEW_LAB)
-    img.resize((W, H), Image.LANCZOS).save(path, "PNG")
+    tmp = path.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")
+    img.resize((W, H), Image.LANCZOS).save(tmp, "PNG")
+    os.replace(tmp, path)          # atomik: parallel o'quvchi chala faylni ko'rmaydi
 
 
 # ============================================================ cache + public

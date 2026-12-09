@@ -431,7 +431,7 @@ async def _send_design(tg: Telegram, chat_id: str, idx: int, message_id: int | N
 
 
 async def _send_design_photo(tg: Telegram, chat_id: str, idx: int, message_id: int | None = None) -> None:
-    photo = designs.preview_bytes(designs.keys()[idx])
+    photo = await asyncio.to_thread(designs.preview_bytes, designs.keys()[idx])
     if not photo:
         await tg.send_message(chat_id, "❌ Dizayn namunasi yuklanmadi.")
         return
@@ -520,7 +520,8 @@ async def _run_generation(tg: Telegram, chat_id: str, raw: str) -> None:
                                      extra=style, progress=progress, tier=tier)
         if progress:
             await progress("Fayl yig'ilyapti…")
-        data = pptx_build.build(deck, bundle_id, language="uz", threed=threed)
+        # .pptx yig'ish CPU+tarmoq (bir necha soniya) — boshqa foydalanuvchilarni to'xtatmasin
+        data = await asyncio.to_thread(pptx_build.build, deck, bundle_id, language="uz", threed=threed)
     except ai.ProviderError as e:
         log.warning("provayder xato (taqdimot · %s): %s", topic, e)
         await _refund(chat_id, charged)

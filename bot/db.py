@@ -82,7 +82,20 @@ class Broadcast(Base):
     finished_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
-engine = create_async_engine(config.DATABASE_URL, pool_pre_ping=True)
+_IS_SQLITE = config.DATABASE_URL.startswith("sqlite")
+# SQLite: parallel update'lar bir vaqtda yozganda «database is locked» bo'lmasin —
+# WAL (o'quvchilar yozuvchini kutmaydi) + 30 s kutish. Postgres'ga ta'sir qilmaydi.
+engine = create_async_engine(config.DATABASE_URL, pool_pre_ping=True,
+                             **({"connect_args": {"timeout": 30}} if _IS_SQLITE else {}))
+if _IS_SQLITE:
+    from sqlalchemy import event
+
+    @event.listens_for(engine.sync_engine, "connect")
+    def _sqlite_pragmas(dbapi_conn, _record) -> None:
+        cur = dbapi_conn.cursor()
+        cur.execute("PRAGMA journal_mode=WAL")
+        cur.execute("PRAGMA busy_timeout=30000")
+        cur.close()
 Session: async_sessionmaker[AsyncSession] = async_sessionmaker(engine, expire_on_commit=False)
 
 

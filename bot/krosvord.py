@@ -6,6 +6,7 @@ Clue'lar matn sifatida (Gorizontal / Vertikal) yuboriladi. AI yo'q bo'lsa AIErro
 """
 from __future__ import annotations
 
+import asyncio
 import io
 import re
 from dataclasses import dataclass, field
@@ -205,7 +206,8 @@ async def generate(topic: str, language: str = "o'zbek") -> tuple[bytes, bytes, 
     words = await _ai_words(topic, language)
     if len(words) < 4:
         raise ai.AIError("Bu mavzuga yetarli so'z topilmadi, boshqacha yozib ko'ring.")
-    pz = _build(words)
+    pz = await asyncio.to_thread(_build, words)          # CPU: event loop'ni to'xtatmasin
     if len(pz.placed) < 4:
         raise ai.AIError("Krossvord tuzilmadi, mavzuni aniqroq yozib ko'ring.")
-    return _render(pz, topic, answers=False), _render(pz, topic, answers=True), _clues_text(pz)
+    return await asyncio.to_thread(
+        lambda: (_render(pz, topic, answers=False), _render(pz, topic, answers=True), _clues_text(pz)))

@@ -6,6 +6,7 @@ cheklangan, bitta urg'u rang). AI yo'q bo'lsa AIError.
 """
 from __future__ import annotations
 
+import asyncio
 import io
 
 from . import ai, bundles, gfx
@@ -117,4 +118,4 @@ async def generate(topic: str, language: str = "o'zbek") -> tuple[bytes, str]:
     """(png, caption_html) qaytaradi."""
     d = await _data(topic, language)
     caption = f"📊 <b>{d.get('title', topic)}</b>\nMavzu: {topic}"
-    return _render(d, topic), caption
+    return await asyncio.to_thread(_render, d, topic), caption   # PIL render — thread'da

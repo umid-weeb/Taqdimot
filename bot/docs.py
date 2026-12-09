@@ -4,6 +4,7 @@ mundarija, kirish/xulosa, foydalanilgan adabiyotlar — hujjat turiga qarab). AI
 """
 from __future__ import annotations
 
+import asyncio
 import io
 from dataclasses import dataclass
 from datetime import datetime
@@ -229,7 +230,7 @@ async def generate(key: str, topic: str, lang: str = "uz") -> tuple[bytes, str, 
     language = config.LANG_NAME.get(lang, "o'zbek")
     type_title = TYPE_NAME.get(key, {}).get(lang, "") or spec.name.upper()
     d = await _content(spec, topic, language)
-    data = _build(spec, topic, d, lang, type_title)
+    data = await asyncio.to_thread(_build, spec, topic, d, lang, type_title)   # python-docx — thread'da
     import re
     safe = re.sub(r"[^\w\s-]", "", topic)[:40].strip().replace(" ", "_") or spec.prefix
     fname = f"{spec.prefix}_{safe}.docx"
