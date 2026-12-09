@@ -1,6 +1,7 @@
 """Kirayotgan Telegram update'larini qayta ishlash — menyu + admin + quiz."""
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import re
@@ -359,8 +360,77 @@ def _design_caption(idx: int) -> str:
             "tizim mavzuga mos dizaynni o'zi topadi.")
 
 
+def _design_caption_3d(idx: int) -> str:
+    key = designs.keys()[idx]
+    m = designs.meta(key)
+    return (f"🧊 <b>{m['name']}</b> · 3D  ·  {idx + 1}/{designs.count()}\n{m['tag']}\n\n"
+            "Bu dizayndagi haqiqiy 3D model. U taqdimotingizga joylanadi: PowerPoint 2019/365 da "
+            "uni sichqoncha bilan aylantirish mumkin, slaydlar Morph bilan o'tadi. Boshqa "
+            "dasturlarda model rasm bo'lib ko'rinadi.\n\n"
+            "◀️ ▶️ bilan ko'ring, «✅ Shu dizayn» bilan tanlang.")
+
+
+# 3D karusel: Telegram file_id keshi (bir marta yuklanadi, keyin 10k userga bir zumda)
+_ANIM_FILE_IDS: dict[str, str] = {}
+
+
+def _anim_file_id(res: dict) -> str:
+    msg = res.get("result") if isinstance(res.get("result"), dict) else {}
+    for k in ("animation", "document", "video"):
+        if isinstance(msg.get(k), dict) and msg[k].get("file_id"):
+            return msg[k]["file_id"]
+    return ""
+
+
+async def _send_design_3d(tg: Telegram, chat_id: str, idx: int, message_id: int | None) -> None:
+    from bot import mesh3d
+    key = designs.keys()[idx]
+    ck = "anim3d:" + mesh3d.anim_cache_key(key)
+    cap, kb = _design_caption_3d(idx), _design_keyboard(idx)
+    fid = _ANIM_FILE_IDS.get(ck)
+    if not fid:
+        async with dbm.Session() as db:
+            fid = await dbm.get_setting(db, ck, "")
+        if fid:
+            _ANIM_FILE_IDS[ck] = fid
+
+    async def _push(media: bytes | str, fname: str = "preview.mp4") -> dict:
+        if message_id:
+            return await tg.edit_message_animation(chat_id, message_id, media, cap, kb, filename=fname)
+        return await tg.send_animation(chat_id, media, cap, kb, filename=fname)
+
+    if fid:
+        res = await _push(fid)
+        if res.get("ok"):
+            return
+        log.info("3D file_id eskirgan (%s): %s — qayta yuklanadi", ck, res.get("description"))
+        _ANIM_FILE_IDS.pop(ck, None)
+    await tg.call("sendChatAction", chat_id=chat_id, action="upload_video")
+    path = await asyncio.to_thread(mesh3d.anim_path, key)
+    if path is None:
+        # animatsiya chiqmasa — oddiy namuna (foydalanuvchi baribir tanlay oladi)
+        await _send_design_photo(tg, chat_id, idx, message_id)
+        return
+    res = await _push(path.read_bytes(), path.name)
+    new_id = _anim_file_id(res) if res.get("ok") else ""
+    if new_id:
+        _ANIM_FILE_IDS[ck] = new_id
+        async with dbm.Session() as db:
+            await dbm.set_setting(db, ck, new_id)
+            await db.commit()
+    elif not res.get("ok"):
+        log.warning("3D animatsiya yuborilmadi: %s", res.get("description"))
+
+
 async def _send_design(tg: Telegram, chat_id: str, idx: int, message_id: int | None = None) -> None:
     idx %= designs.count()
+    if GEN.get(chat_id, {}).get("key") == "slides:3d":
+        await _send_design_3d(tg, chat_id, idx, message_id)
+        return
+    await _send_design_photo(tg, chat_id, idx, message_id)
+
+
+async def _send_design_photo(tg: Telegram, chat_id: str, idx: int, message_id: int | None = None) -> None:
     photo = designs.preview_bytes(designs.keys()[idx])
     if not photo:
         await tg.send_message(chat_id, "❌ Dizayn namunasi yuklanmadi.")

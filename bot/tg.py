@@ -112,6 +112,48 @@ class Telegram:
             log.warning("editMessageMedia xato: %s", exc)
             return {"ok": False, "description": str(exc)}
 
+    async def send_animation(self, chat_id: str | int, animation: bytes | str, caption: str = "",
+                             reply_markup: dict | None = None, filename: str = "preview.mp4") -> dict:
+        """Animatsiya (MP4/GIF) yuborish. `animation` — bayt (yuklash) yoki Telegram file_id
+        (qayta yuklamasdan, bir zumda)."""
+        import json as _j
+        url = API.format(token=self.token, method="sendAnimation")
+        data = {"chat_id": str(chat_id), "caption": caption, "parse_mode": "HTML"}
+        if reply_markup is not None:
+            data["reply_markup"] = _j.dumps(reply_markup)
+        try:
+            if isinstance(animation, str):
+                resp = await self.client.post(url, data={**data, "animation": animation})
+            else:
+                mime = "image/gif" if filename.endswith(".gif") else "video/mp4"
+                resp = await self.client.post(url, data=data, files={"animation": (filename, animation, mime)})
+            return resp.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            log.warning("sendAnimation xato: %s", exc)
+            return {"ok": False, "description": str(exc)}
+
+    async def edit_message_animation(self, chat_id: str | int, message_id: int, animation: bytes | str,
+                                     caption: str = "", reply_markup: dict | None = None,
+                                     filename: str = "preview.mp4") -> dict:
+        """Karusel xabaridagi media'ni animatsiyaga almashtirish (bayt yoki file_id)."""
+        import json as _j
+        url = API.format(token=self.token, method="editMessageMedia")
+        media = {"type": "animation", "caption": caption, "parse_mode": "HTML",
+                 "media": animation if isinstance(animation, str) else "attach://anim"}
+        data = {"chat_id": str(chat_id), "message_id": str(message_id), "media": _j.dumps(media)}
+        if reply_markup is not None:
+            data["reply_markup"] = _j.dumps(reply_markup)
+        try:
+            if isinstance(animation, str):
+                resp = await self.client.post(url, data=data)
+            else:
+                mime = "image/gif" if filename.endswith(".gif") else "video/mp4"
+                resp = await self.client.post(url, data=data, files={"anim": (filename, animation, mime)})
+            return resp.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            log.warning("editMessageMedia(animation) xato: %s", exc)
+            return {"ok": False, "description": str(exc)}
+
     async def send_document(self, chat_id: str | int, content: bytes, filename: str,
                             caption: str = "") -> dict:
         """Fayl (bayt) yuborish — multipart. 429 bo'lsa bir marta kutib qayta uradi."""

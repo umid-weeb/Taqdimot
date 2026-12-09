@@ -272,6 +272,107 @@ def _frame(slide, theme: "Theme") -> None:
         log.info("pptx frame skipped: %s", exc)
 
 
+# ---------------------------------------------------------------- 3D tarif: model + Morph
+# PowerPoint 2019/365 ning o'z 3D modeli: mc:AlternateContent, Choice = p:graphicFrame >
+# am3d:model3d (MS-ODRAWXML, 2017/model3d namespace), Fallback = p:pic (3D bilmaydigan
+# dasturlar uchun shu modelning renderi). Tuzilma Open-XML-SDK sxemasi va PowerPoint
+# saqlagan fayllar bo'yicha (genoffice/model3d.ts bilan bir xil tartib).
+_MC_NS = "http://schemas.openxmlformats.org/markup-compatibility/2006"
+_AM3D_NS = "http://schemas.microsoft.com/office/drawing/2017/model3d"
+_MODEL3D_REL = "http://schemas.microsoft.com/office/2017/06/relationships/model3d"
+_GLB_CT = "model/gltf.binary"          # PowerPoint'ning o'z yozilishi (nuqta bilan)
+_AM3D_ONE = 1_000_000
+_AM3D_EMU_PER_M = 36_000_000
+_AM3D_FOV = 2_700_000                  # 45° (1/60000 daraja)
+_AM3D_LIGHTS = (
+    ((100000, 75000, 50000), 9765625, (21959998, 70920001, 16344003)),
+    ((40000, 60000, 95000), 12250000, (-37964106, 51130435, 57631972)),
+    ((86837, 72700, 100000), 3125000, (-37739122, 58056624, -34769649)),
+)
+
+# Morph (PowerPoint 2019+, p159); eski versiyalar Fallback'dagi fade'ni o'ynaydi.
+_MORPH_XML = (
+    f'<mc:AlternateContent xmlns:mc="{_MC_NS}" {nsdecls("p")}>'
+    '<mc:Choice xmlns:p159="http://schemas.microsoft.com/office/powerpoint/2015/09/main" Requires="p159">'
+    '<p:transition spd="slow" xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" p14:dur="1600">'
+    '<p159:morph option="byObject"/></p:transition></mc:Choice>'
+    '<mc:Fallback><p:transition spd="slow"><p:fade/></p:transition></mc:Fallback>'
+    '</mc:AlternateContent>'
+)
+
+
+def _add_model3d(slide, bundle_id: str, x: int, y: int, size: int, cache: dict,
+                 *, yaw_deg: float = 28.0, pitch_deg: float = 24.0) -> bool:
+    """Slaydga haqiqiy 3D model (.glb) qo'shadi. x/y/size — slayd px (1280×720).
+    `cache` — bitta taqdimot ichida .glb part va poster qayta ishlatiladi."""
+    import math as _m
+    from pptx.opc.package import Part
+    from . import mesh3d
+    try:
+        pkg = slide.part.package
+        if "glb" not in cache:
+            glb, lo, hi = mesh3d.glb_bytes(bundle_id)
+            part = Part(pkg.next_partname("/ppt/media/model3d%d.glb"), _GLB_CT, pkg, glb)
+            cache["glb"] = (part, lo, hi)
+            cache["poster"] = mesh3d.poster_png(bundle_id, yaw=_m.radians(yaw_deg), pitch=_m.radians(pitch_deg))
+        part, lo, hi = cache["glb"]
+        rid_m = slide.part.relate_to(part, _MODEL3D_REL)
+        _, rid_p = slide.part.get_or_add_image_part(io.BytesIO(cache["poster"]))
+        # PowerPoint ramkalashi: model 1 m ga masshtablanadi, markazlanadi, kamera sig'diradi
+        size3 = [float(h - l) for l, h in zip(lo, hi)]
+        center = [float(h + l) / 2 for l, h in zip(lo, hi)]
+        mx = max(size3) or 1.0
+        radius = _m.sqrt(sum((s / 2) ** 2 for s in size3)) / mx or 1.0
+        cam_z = round(radius / _m.sin(_m.radians(_AM3D_FOV / 60000 / 2)) * _AM3D_EMU_PER_M)
+        mpu = ((_AM3D_ONE, round(mx * _AM3D_ONE)) if mx >= 1 else (round(_AM3D_ONE / mx), _AM3D_ONE))
+        dx, dy, dz = (round(-c / mx * _AM3D_EMU_PER_M) for c in center)
+        X, Y, S = px(x), px(y), px(size)
+        sid = slide.shapes._next_shape_id
+        name = "!!Model3D"                 # Morph obyektni slaydlar orasida shu nom bo'yicha juftlaydi
+        lights = "".join(
+            f'<am3d:ptLight rad="0"><am3d:clr><a:scrgbClr r="{c[0]}" g="{c[1]}" b="{c[2]}"/></am3d:clr>'
+            f'<am3d:intensity n="{i}" d="{_AM3D_ONE}"/><am3d:pos x="{p_[0]}" y="{p_[1]}" z="{p_[2]}"/></am3d:ptLight>'
+            for c, i, p_ in _AM3D_LIGHTS)
+        model = (
+            f'<am3d:model3d r:embed="{rid_m}">'
+            f'<am3d:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{S}" cy="{S}"/></a:xfrm>'
+            '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></am3d:spPr>'
+            f'<am3d:camera><am3d:pos x="0" y="0" z="{cam_z}"/>'
+            f'<am3d:up dx="0" dy="{_AM3D_EMU_PER_M}" dz="0"/><am3d:lookAt x="0" y="0" z="0"/>'
+            f'<am3d:perspective fov="{_AM3D_FOV}"/></am3d:camera>'
+            f'<am3d:trans><am3d:meterPerModelUnit n="{mpu[0]}" d="{mpu[1]}"/>'
+            f'<am3d:preTrans dx="{dx}" dy="{dy}" dz="{dz}"/>'
+            f'<am3d:scale><am3d:sx n="{_AM3D_ONE}" d="{_AM3D_ONE}"/><am3d:sy n="{_AM3D_ONE}" d="{_AM3D_ONE}"/>'
+            f'<am3d:sz n="{_AM3D_ONE}" d="{_AM3D_ONE}"/></am3d:scale>'
+            f'<am3d:rot ax="{round(pitch_deg * 60000)}" ay="{round(yaw_deg * 60000)}" az="0"/>'
+            '<am3d:postTrans dx="0" dy="0" dz="0"/></am3d:trans>'
+            f'<am3d:raster rName="Office3DRenderer" rVer="16.0.8326"><am3d:blip r:embed="{rid_p}"/></am3d:raster>'
+            f'<am3d:objViewport viewportSz="{S}"/>'
+            '<am3d:ambientLight><am3d:clr><a:scrgbClr r="50000" g="50000" b="50000"/></am3d:clr>'
+            f'<am3d:illuminance n="500000" d="{_AM3D_ONE}"/></am3d:ambientLight>'
+            f'{lights}</am3d:model3d>')
+        xml = (
+            f'<mc:AlternateContent xmlns:mc="{_MC_NS}" {nsdecls("p", "a", "r")}>'
+            f'<mc:Choice xmlns:am3d="{_AM3D_NS}" Requires="am3d">'
+            f'<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="{sid}" name="{name}" descr="3D model"/>'
+            '<p:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></p:cNvGraphicFramePr><p:nvPr/>'
+            '</p:nvGraphicFramePr>'
+            f'<p:xfrm><a:off x="{X}" y="{Y}"/><a:ext cx="{S}" cy="{S}"/></p:xfrm>'
+            f'<a:graphic><a:graphicData uri="{_AM3D_NS}">{model}</a:graphicData></a:graphic></p:graphicFrame>'
+            '</mc:Choice><mc:Fallback>'
+            f'<p:pic><p:nvPicPr><p:cNvPr id="{sid}" name="{name}" descr="3D model"/>'
+            '<p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>'
+            f'<p:blipFill><a:blip r:embed="{rid_p}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>'
+            f'<p:spPr><a:xfrm><a:off x="{X}" y="{Y}"/><a:ext cx="{S}" cy="{S}"/></a:xfrm>'
+            '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>'
+            '</mc:Fallback></mc:AlternateContent>')
+        slide.shapes._spTree.append(parse_xml(xml))
+        return True
+    except Exception as exc:  # noqa: BLE001 — model bo'lmasa ham slayd (rasm sifatida) to'liq qoladi
+        log.warning("3D model qo'shilmadi (%s): %s", bundle_id, exc)
+        return False
+
+
 def _transition_xml(kind: str) -> str:
     """Bundle transition → the PowerPoint 2007 transition that moves the same
     way as the web presenter's pageVariants, so it reopens in PowerPoint,
@@ -1337,6 +1438,7 @@ def build(deck: dict, palette: Dict[str, str], language: str = "uz", display_fon
     images = _prefetch(slides + ([{"elements": [{"type": "image", "url": u} for u in plates.values()]}] if plates else []))
     deck_title = _s(deck.get("title"), 200)
     texture = _texture_png(theme)  # bake once, reused on every slide
+    model_cache: dict = {}         # 3D tarif: bitta .glb part butun deck uchun
 
     prs = Presentation()
     prs.slide_width, prs.slide_height = px(W), px(H)
@@ -1347,7 +1449,8 @@ def build(deck: dict, palette: Dict[str, str], language: str = "uz", display_fon
         slide.background.fill.solid()
         slide.background.fill.fore_color.rgb = rgb(theme.bg)
         try:
-            slide._element.append(parse_xml(f'<p:transition {nsdecls("p")} spd="med">{_transition_xml(theme.transition)}</p:transition>'))
+            slide._element.append(parse_xml(_MORPH_XML) if threed else
+                                  parse_xml(f'<p:transition {nsdecls("p")} spd="med">{_transition_xml(theme.transition)}</p:transition>'))
         except Exception:  # noqa: BLE001
             pass
         picture = next((e for e in raw.get("elements") or [] if isinstance(e, dict) and e.get("type") == "image"
@@ -1369,11 +1472,14 @@ def build(deck: dict, palette: Dict[str, str], language: str = "uz", display_fon
             try:
                 if threed:
                     from . import threed as _t3
-                    png = _t3.cover_png(bundle_id, p["title"] or deck_title, p["subtitle"], p["agenda"], total)
+                    png = _t3.cover_png(bundle_id, p["title"] or deck_title, p["subtitle"], p["agenda"], total,
+                                        hero=True)
                 else:
                     from . import designs
                     png = designs.cover_png(bundle_id, p["title"] or deck_title, p["subtitle"], p["agenda"], total)
                 slide.shapes.add_picture(io.BytesIO(png), 0, 0, px(W), px(H))
+                if threed:
+                    _add_model3d(slide, bundle_id, 806, 96, 450, model_cache)
                 if raw.get("notes"):
                     slide.notes_slide.notes_text_frame.text = str(raw["notes"])[:8000]
                 continue
@@ -1384,9 +1490,12 @@ def build(deck: dict, palette: Dict[str, str], language: str = "uz", display_fon
         if threed and bundle_id and layout not in ("title",):
             try:
                 from . import threed as _t3
-                png = _t3.slide_png(bundle_id, layout, p, idx, total, deck_title)
+                hero = layout == "closing"
+                png = _t3.slide_png(bundle_id, layout, p, idx, total, deck_title, hero=hero)
                 if png:
                     slide.shapes.add_picture(io.BytesIO(png), 0, 0, px(W), px(H))
+                    if hero:
+                        _add_model3d(slide, bundle_id, 800, 150, 420, model_cache)
                     if raw.get("notes"):
                         slide.notes_slide.notes_text_frame.text = str(raw["notes"])[:8000]
                     continue
