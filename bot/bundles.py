@@ -12,8 +12,11 @@ keystroke and gives the same answer every time for the same topic.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
+import threading
+from collections import OrderedDict
 from functools import lru_cache
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -45,7 +48,34 @@ def _by_id() -> Dict[str, dict]:
 
 
 def get(bundle_id: Optional[str]) -> Optional[dict]:
-    return _by_id().get(bundle_id or "")
+    b = _by_id().get(bundle_id or "")
+    if b is None and bundle_id and bundle_id.startswith(_EPH_PREFIX):
+        with _EPH_LOCK:
+            b = _EPHEMERAL.get(bundle_id)
+    return b
+
+
+# Professional tarif: AI art-direktor har taqdimot uchun «virtual dizayn» yaratadi
+# (bot/artdirect.py). U shu yerda vaqtincha turadi, shunda pptx_v2/designs uni oddiy
+# bundle kabi o'qiydi. Chegaralangan (LRU) — xotira o'smaydi; bitta generatsiya
+# davomida (bir necha soniya) kerak, keyin siqib chiqarilsa ham zarari yo'q.
+_EPH_PREFIX = "ad-"
+_EPH_MAX = 512
+_EPHEMERAL: "OrderedDict[str, dict]" = OrderedDict()
+_EPH_LOCK = threading.Lock()
+
+
+def register_ephemeral(bundle: dict, key: str = "") -> str:
+    """Virtual dizaynni ro'yxatga oladi va id qaytaradi (bir xil mazmun -> bir xil id)."""
+    body = json.dumps(bundle, sort_keys=True, ensure_ascii=False)
+    bid = _EPH_PREFIX + (key or hashlib.sha256(body.encode()).hexdigest()[:16])
+    b = dict(bundle, id=bid)
+    with _EPH_LOCK:
+        _EPHEMERAL[bid] = b
+        _EPHEMERAL.move_to_end(bid)
+        while len(_EPHEMERAL) > _EPH_MAX:
+            _EPHEMERAL.popitem(last=False)
+    return bid
 
 
 def ids() -> List[str]:
@@ -114,7 +144,7 @@ def pptx_display_font(bundle_id: Optional[str]) -> str:
 
 def is_known(theme: Optional[str]) -> bool:
     """A known bundle id."""
-    return bool(theme) and theme in _by_id()
+    return bool(theme) and (theme in _by_id() or get(theme) is not None)
 
 
 def resolve(theme: Optional[str], topic: str) -> str:

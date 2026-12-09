@@ -119,6 +119,10 @@ class AIError(RuntimeError):
     (masalan: «mavzu juda qisqa») — chunki foydalanuvchi tuzatishi mumkin."""
 
 
+class _BadJSON(ValueError):
+    """Model javobi JSON emas (ichki: keyingi modelga o'tish uchun)."""
+
+
 class ProviderError(AIError):
     """Provayder/texnik nosozlik (kalit yo'q, 404/429/5xx, hammasi sovutilgan).
     Mijozga XOM ko'rsatilmaydi — faqat adminга xabar beriladi, mijoz chiroyli
@@ -213,6 +217,14 @@ def masked(name: str) -> str:
 _FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE | re.MULTILINE)
 
 
+_SECRET_RE = re.compile(r"((?:key|api_key|token)=)[^&\s'\"]+", re.I)
+
+
+def _safe(err: object) -> str:
+    """Xato matnidan API kalitini olib tashlaydi (URL ?key=... loglar va admin xabariga tushmasin)."""
+    return _SECRET_RE.sub(r"\1***", str(err))
+
+
 def extract_json(text: str):
     """Kod-fence va ortiqcha vergullarni tozalab JSON parse qiladi; bo'lmasa xato."""
     s = (text or "").strip()
@@ -239,7 +251,9 @@ async def _call_gemini(client: httpx.AsyncClient, p: Provider, system: str, user
     url = f"{p.base_url}/models/{p.model}:generateContent?key={p.api_key}"
     body: dict = {
         "contents": [{"role": "user", "parts": [{"text": user}]}],
-        "generationConfig": {"temperature": temperature, "maxOutputTokens": max_tokens},
+        # Gemini 2.5+ «thinking» modellarida o'ylash tokenlari ham shu limitga kiradi — javob kesilmasin
+        # deb zaxira beramiz (faqat ishlatilgan token uchun to'lanadi; javob hajmini prompt belgilaydi).
+        "generationConfig": {"temperature": temperature, "maxOutputTokens": min(max_tokens * 2 + 2048, 16384)},
         "safetySettings": [
             {"category": c, "threshold": "BLOCK_ONLY_HIGH"}
             for c in ("HARM_CATEGORY_HARASSMENT", "HARM_CATEGORY_HATE_SPEECH",
@@ -257,7 +271,10 @@ async def _call_gemini(client: httpx.AsyncClient, p: Provider, system: str, user
     if not cands:
         raise AIError("gemini: javob bo'sh")
     parts = cands[0].get("content", {}).get("parts", [])
-    return "".join(part.get("text", "") for part in parts)
+    text = "".join(part.get("text", "") for part in parts if not part.get("thought"))
+    if json_mode and cands[0].get("finishReason") == "MAX_TOKENS":
+        raise _BadJSON(f"gemini {p.model}: javob token limitida kesildi ({len(text)} belgi)")
+    return text
 
 
 async def _call_openai(client: httpx.AsyncClient, p: Provider, system: str, user: str,
@@ -339,11 +356,30 @@ async def complete(system: str, user: str, *, json_mode: bool = False,
                 has_next = mi < len(attempts) - 1
                 prov = replace(p, model=model) if model != p.model else p
                 try:
-                    text = await fn(client, prov, system, user, json_mode, temperature, max_tokens)
-                    if not (text or "").strip():
-                        raise AIError(f"{p.name}: bo'sh javob")
-                    log.info("AI ok: %s (%s)", p.name, model)
-                    return extract_json(text) if json_mode else text
+                    for parse_try in range(2):
+                        text = await fn(client, prov, system, user, json_mode, temperature, max_tokens)
+                        if not (text or "").strip():
+                            raise AIError(f"{p.name}: bo'sh javob")
+                        if not json_mode:
+                            log.info("AI ok: %s (%s)", p.name, model)
+                            return text
+                        try:
+                            obj = extract_json(text)
+                            log.info("AI ok: %s (%s)", p.name, model)
+                            return obj
+                        except ValueError as je:
+                            # buzuq JSON — modelning bir martalik xatosi, provayder sog': shu modelda yana 1 marta
+                            if parse_try == 0:
+                                log.info("model %s buzuq JSON qaytardi (%s) — qayta so'raladi", model, je)
+                                continue
+                            raise _BadJSON(str(je)) from je
+                except _BadJSON as e:
+                    last_err = e
+                    if has_next:
+                        log.info("model %s ikki marta buzuq JSON → keyingi model", model)
+                        continue
+                    log.warning("AI %s: buzuq JSON (provayder sovutilmadi)", p.name)
+                    break
                 except httpx.HTTPStatusError as e:
                     code = e.response.status_code
                     # Model mavjud emas/yaroqsiz yoki band → zanjirdagi keyingi modelга o'tadi
@@ -355,9 +391,18 @@ async def complete(system: str, user: str, *, json_mode: bool = False,
                     last_err = e
                     log.warning("AI %s HTTP %s — %gs sovutildi", p.name, code, cd)
                     break
+                except (httpx.TimeoutException, httpx.TransportError) as e:
+                    # Kuchli model sekin/uzildi → shu provayderning keyingi modeli (foydalanuvchi «AI band» ko'rmasin)
+                    if has_next:
+                        log.info("model %s ishlamadi (%s) → keyingi model", model, type(e).__name__)
+                        continue
+                    _cooldown[p.name] = time.time() + COOLDOWN
+                    last_err = e
+                    log.warning("AI %s tarmoq xatosi: %s %s", p.name, type(e).__name__, _safe(e))
+                    break
                 except Exception as e:  # noqa: BLE001
                     _cooldown[p.name] = time.time() + COOLDOWN
                     last_err = e
-                    log.warning("AI %s xato: %s", p.name, e)
+                    log.warning("AI %s xato: %s %s", p.name, type(e).__name__, _safe(e))
                     break
-    raise ProviderError(f"Barcha provayderlar ishlamadi: {last_err}")
+    raise ProviderError(f"Barcha provayderlar ishlamadi: {type(last_err).__name__} {_safe(last_err)}")

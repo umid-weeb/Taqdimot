@@ -33,7 +33,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
-from . import bundles, config
+from . import bundles, config, pptx_v2
 from .designs import DEFAULT_KEY, Pal, _lum, _mix
 
 log = logging.getLogger("buyurtma.canvas3d")
@@ -754,6 +754,7 @@ def build_pptx(deck: dict, bundle_id: str, topic: str = "") -> bytes:
         if kind == "card" and cards[j].notes:
             slide.notes_slide.notes_text_frame.text = cards[j].notes
     out = io.BytesIO()
+    pptx_v2.fix_notes_master(prs)
     prs.save(out)
     return out.getvalue()
 

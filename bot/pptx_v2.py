@@ -14,6 +14,7 @@ from __future__ import annotations
 import io
 import re
 import logging
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, List, Optional
 
@@ -117,7 +118,8 @@ def rgb(h: str) -> RGBColor:
 
 
 # --------------------------------------------------------------- texture bake
-_TEX_CACHE: Dict[str, bytes] = {}
+_TEX_CACHE: "OrderedDict[str, bytes]" = OrderedDict()   # LRU: AI art-direktor palitralari cheksiz o'smasin
+_TEX_MAX = 48
 
 
 def _texture_png(theme: "Theme") -> Optional[bytes]:
@@ -130,6 +132,7 @@ def _texture_png(theme: "Theme") -> Optional[bytes]:
         return None
     key = f"{name}:{theme.bg}:{theme.fg}:{theme.accent}:{theme.light}"
     if key in _TEX_CACHE:
+        _TEX_CACHE.move_to_end(key)
         return _TEX_CACHE[key] or None
     from PIL import Image, ImageDraw
     sc = 2  # supersample for crisp thin lines
@@ -229,6 +232,8 @@ def _texture_png(theme: "Theme") -> Optional[bytes]:
     im.save(buf, "PNG")
     out = buf.getvalue()
     _TEX_CACHE[key] = out
+    while len(_TEX_CACHE) > _TEX_MAX:
+        _TEX_CACHE.popitem(last=False)
     return out
 
 
@@ -735,8 +740,9 @@ class Canvas:
                     cut = (1 - box_r / img_r) / 2
                     pic.crop_left = pic.crop_right = cut
                 else:
-                    cut = (1 - img_r / box_r) / 2
-                    pic.crop_top = pic.crop_bottom = cut
+                    # vertikal kesish: yuqori qism (yuzlar, obyekt boshi) saqlanadi — 30/70
+                    cut = 1 - img_r / box_r
+                    pic.crop_top, pic.crop_bottom = cut * 0.3, cut * 0.7
             else:
                 scale = min(w / iw, h / ih)
                 fw, fh = iw * scale, ih * scale
@@ -1372,7 +1378,10 @@ def build(deck: dict, palette: Dict[str, str], language: str = "uz", display_fon
                     png = _t3.cover_png(bundle_id, p["title"] or deck_title, p["subtitle"], p["agenda"], total)
                 else:
                     from . import designs
-                    png = designs.cover_png(bundle_id, p["title"] or deck_title, p["subtitle"], p["agenda"], total)
+                    hero = next((images[i["url"]] for i in p["images"] if images.get(i["url"])), None) or \
+                        next((b for b in images.values()), None)
+                    png = designs.cover_png(bundle_id, p["title"] or deck_title, p["subtitle"], p["agenda"], total,
+                                            image=hero)
                 slide.shapes.add_picture(io.BytesIO(png), 0, 0, px(W), px(H))
                 if raw.get("notes"):
                     slide.notes_slide.notes_text_frame.text = str(raw["notes"])[:8000]
@@ -1457,5 +1466,23 @@ def build(deck: dict, palette: Dict[str, str], language: str = "uz", display_fon
             slide.notes_slide.notes_text_frame.text = str(raw["notes"])[:8000]
 
     buf = io.BytesIO()
+    fix_notes_master(prs)
     prs.save(buf)
     return buf.getvalue()
+
+
+def fix_notes_master(prs) -> None:
+    """python-pptx notes master'ni relationship sifatida qo'shadi, lekin presentation.xml'ga
+    <p:notesMasterIdLst> yozmaydi. PowerPoint buni kechiradi, Keynote (iPhone/Mac) esa faylni OCHMAYDI.
+    Saqlashdan oldin ro'yxatni sxema tartibida (sldMasterIdLst dan keyin) qo'shamiz."""
+    from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+    from pptx.oxml.ns import qn
+    pres = prs.part._element
+    rid = next((r.rId for r in prs.part.rels.values() if r.reltype == RT.NOTES_MASTER), None)
+    if not rid or pres.find(qn("p:notesMasterIdLst")) is not None:
+        return
+    from lxml import etree
+    lst = etree.SubElement(pres, qn("p:notesMasterIdLst"))
+    etree.SubElement(lst, qn("p:notesMasterId")).set(qn("r:id"), rid)
+    pres.remove(lst)
+    pres.find(qn("p:sldMasterIdLst")).addnext(lst)

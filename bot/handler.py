@@ -5,8 +5,9 @@ import asyncio
 import logging
 import os
 import re
+import time
 
-from bot import (admin, ai, bundles, config, db as dbm, designs, docs, infografika, krosvord,
+from bot import (admin, ai, artdirect, bundles, config, db as dbm, designs, docs, infografika, krosvord,
                  menu, partner, pptx_build, pricing, quiz, slides)
 from bot.tg import Telegram
 
@@ -422,7 +423,46 @@ async def _send_design_3d(tg: Telegram, chat_id: str, idx: int, message_id: int 
         log.warning("3D animatsiya yuborilmadi: %s", res.get("description"))
 
 
+def _is_pro(chat_id: str) -> bool:
+    return GEN.get(chat_id, {}).get("key") == "slides:pro"
+
+
+def _direction_keyboard(idx: int) -> dict:
+    d = artdirect.DIRECTIONS[idx]
+    total = len(artdirect.DIRECTIONS)
+    return {"inline_keyboard": [
+        [{"text": "◀️", "callback_data": f"dz:p:{idx}"},
+         {"text": f"{idx + 1}/{total}", "callback_data": "dz:x"},
+         {"text": "▶️", "callback_data": f"dz:n:{idx}"}],
+        [{"text": f"✅ Shu uslub: {d.name}", "callback_data": f"dz:ok:{idx}"}],
+        [{"text": "✨ Avtomatik", "callback_data": "dz:mode:auto"},
+         {"text": "⬅️ Ortga", "callback_data": "dz:back"}],
+    ]}
+
+
+def _direction_caption(idx: int) -> str:
+    d = artdirect.DIRECTIONS[idx]
+    return (f"💼 <b>{d.name}</b>  ·  {idx + 1}/{len(artdirect.DIRECTIONS)}\n<i>{d.tagline}</i>\n\n"
+            "Bu — uslub (kompozitsiya va tipografika). Ranglarni AI art-direktor <b>aynan sizning "
+            "mavzuingizga</b> moslab tanlaydi, muqovaga mavzuga oid haqiqiy rasm qo'yiladi — shuning "
+            "uchun har bir taqdimot takrorlanmas chiqadi.\n\n"
+            "◀️ ▶️ bilan ko'ring, «✅ Shu uslub» bilan tanlang — yoki «✨ Avtomatik»: uslubni ham AI tanlaydi.")
+
+
+async def _send_direction(tg: Telegram, chat_id: str, idx: int, message_id: int | None) -> None:
+    idx %= len(artdirect.DIRECTIONS)
+    photo = await asyncio.to_thread(artdirect.preview_jpeg, artdirect.DIRECTIONS[idx].id)
+    cap, kb = _direction_caption(idx), _direction_keyboard(idx)
+    if message_id:
+        await tg.edit_message_media(chat_id, message_id, photo, cap, kb)
+    else:
+        await tg.send_photo(chat_id, photo, cap, kb)
+
+
 async def _send_design(tg: Telegram, chat_id: str, idx: int, message_id: int | None = None) -> None:
+    if _is_pro(chat_id):
+        await _send_direction(tg, chat_id, idx, message_id)
+        return
     idx %= designs.count()
     if GEN.get(chat_id, {}).get("key") == "slides:3d":
         await _send_design_3d(tg, chat_id, idx, message_id)
@@ -501,8 +541,14 @@ async def _run_generation(tg: Telegram, chat_id: str, raw: str) -> None:
     tier_label = _SLIDE_STYLES.get(gen_key, ("🖥️ Taqdimot",))[0]
     picked = st.get("design")
     # «auto» yoki tanlanmagan bo'lsa — mavzuga mos dizaynni o'zi topadi
-    bundle_id = picked if (picked and picked != "auto" and bundles.is_known(picked)) else bundles.match(topic, 1)[0]
-    bundle_name = (bundles.get(bundle_id) or {}).get("name", bundle_id)
+    pro_direction = ""
+    if gen_key == "slides:pro":
+        # Professional: dizaynni AI art-direktor generatsiya oldidan tuzadi (bot/artdirect.py)
+        pro_direction = picked[4:] if (picked or "").startswith("dir:") else "auto"
+        bundle_id, bundle_name = "", ""
+    else:
+        bundle_id = picked if (picked and picked != "auto" and bundles.is_known(picked)) else bundles.match(topic, 1)[0]
+        bundle_name = (bundles.get(bundle_id) or {}).get("name", bundle_id)
     # narx bo'lsa — generatsiyadan oldin atomik yechiladi; xato bo'lsa qaytariladi
     ok, charged = await _charge(tg, chat_id, gen_key)
     if not ok:
@@ -516,6 +562,12 @@ async def _run_generation(tg: Telegram, chat_id: str, raw: str) -> None:
 
     try:
         lang = await _user_lang(chat_id)
+        if pro_direction:
+            await progress("Dizayn konsepsiyasi tanlanyapti…")
+            spec = await artdirect.direct(topic, direction=pro_direction, seed=f"{chat_id}:{time.time_ns()}",
+                                          language=config.LANG_NAME.get(lang, "o'zbek"))
+            bundle_id, bundle_name = spec.bundle_id, spec.direction.name
+            style = f"{style} {spec.story_hint()}".strip()
         deck = await slides.generate(topic, slide_count=n, language=config.LANG_NAME.get(lang, "o'zbek"),
                                      extra=style, progress=progress, tier=tier)
         if progress:
@@ -716,6 +768,10 @@ async def _on_callback(tg: Telegram, db, cq: dict) -> None:
             GEN.pop(chat_id, None)
             await tg.answer_callback(cq_id, "Bekor qilindi")
             await _home(tg, chat_id, is_admin=await admin.is_admin(db, chat_id))
+        elif sub == "ok" and len(parts) == 3 and _is_pro(chat_id):
+            d = artdirect.DIRECTIONS[int(parts[2]) % len(artdirect.DIRECTIONS)]
+            await tg.answer_callback(cq_id, f"✅ {d.name}")
+            await _pick_design(tg, db, chat_id, f"dir:{d.id}", d.name)
         elif sub == "ok" and len(parts) == 3:
             idx = int(parts[2]) % designs.count()
             key = designs.keys()[idx]

@@ -7,5 +7,7 @@ Packed with glTF-Transform (`tools/model3d/fetch_models.py`); turntable frames r
 with three.js (`tools/model3d/render_turntables.mjs`, `pack_frames.py`).
 
 ## Fonts — `fonts/`
-IBM Plex Serif and Barlow, from [google/fonts](https://github.com/google/fonts),
-SIL Open Font License 1.1 (`OFL-IBMPlexSerif.txt`, `OFL-Barlow.txt`).
+From [google/fonts](https://github.com/google/fonts), all under the
+SIL Open Font License 1.1 (licence text next to the files, `OFL-<Family>.txt`):
+IBM Plex Serif, IBM Plex Mono, Barlow, Barlow Condensed, Spectral, Fira Sans,
+DM Serif Display, Archivo Black. Used by the Professional covers (`bot/procover.py`).

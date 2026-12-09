@@ -572,12 +572,18 @@ def _compose(key: str, title: str, subtitle: str, agenda, lab: dict):
     return base
 
 
-def cover_png(key: str, title: str, subtitle: str = "", agenda=None, total: int | None = None) -> bytes:
+def cover_png(key: str, title: str, subtitle: str = "", agenda=None, total: int | None = None,
+              image: bytes | None = None) -> bytes:
     """Real .pptx muqovasi uchun PNG (1920×1080) — karusel preview'i bilan AYNAN bir renderer.
 
     Shu funksiyani pptx_v2 muqova slaydiga to'liq-bleed rasm sifatida qo'yadi, demak
     mijoz karuselda ko'rgan dizayn va yuklab olgan fayl muqovasi bir xil bo'ladi."""
     import io
+    b = bundles.get(key) or {}
+    if b.get("direction"):
+        # Professional tarif: AI art-direktor yo'nalishi — o'z muqova kompozitsiyasi (bot/procover.py)
+        from . import procover
+        return procover.cover_png(b, title, subtitle, agenda, total, image=image)
     n = int(total or 0)
     lab = {"index": "01",
            "count": f"01 / {n:02d}" if n else "01",

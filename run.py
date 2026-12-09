@@ -18,6 +18,8 @@ from bot.handler import handle_update        # noqa: E402
 from bot.tg import Telegram                  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+# httpx INFO har so'rov URL'ini yozadi — unda bot tokeni va AI kaliti bor; logga tushmasin.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 log = logging.getLogger("buyurtma")
 
 
