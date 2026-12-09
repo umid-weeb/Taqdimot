@@ -1028,6 +1028,19 @@ def stat_grid(c: Canvas, stats: List[dict]) -> None:
         c.text(x + 28, top + 60 + size * 1.3, w - 56, 90, s["lbl"], 18, c.t.fg, spacing=1.15)
 
 
+def _est_lines(text: str, w: float, size: float, em: float) -> int:
+    """Taxminiy qator soni (so'z bo'yicha o'rash): em — belgining o'rtacha kengligi / shrift o'lchami."""
+    per = max(8, int(w / (size * em)))
+    lines, cur = 1, 0
+    for word in str(text).split():
+        add = len(word) + (1 if cur else 0)
+        if cur + add > per:
+            lines, cur = lines + 1, len(word)
+        else:
+            cur += add
+    return lines
+
+
 def two_column(c: Canvas, cards: List[dict]) -> None:
     left = [cd for cd in cards if cd.get("column") != "right"][:3]
     right = [cd for cd in cards if cd.get("column") == "right"][:3]
@@ -1042,10 +1055,14 @@ def two_column(c: Canvas, cards: List[dict]) -> None:
         slot = (BODY_H - 56) / max(1, len(lst))
         for i, cd in enumerate(lst):
             y = BODY_Y + 28 + i * slot
+            head = 0
             if cd["title"]:
-                c.text(x + 32, y, w - 64, 34, cd["title"], 23, c.t.fg, font=DISPLAY, bold=True)
+                # uzun sarlavha 2 qatorga o'tadi — matn uning ostidan boshlanadi (ustma-ust tushmaydi)
+                n = min(2, _est_lines(cd["title"], w - 64, 23, 0.56))
+                head = 30 * n
+                c.text(x + 32, y, w - 64, head + 4, cd["title"], 23, c.t.fg, font=DISPLAY, bold=True, spacing=0.95)
             if cd["body"]:
-                c.text(x + 32, y + 38, w - 64, slot - 44, cd["body"], 18, c.t.muted, spacing=1.15)
+                c.text(x + 32, y + head + 8, w - 64, slot - head - 14, cd["body"], 18, c.t.muted, spacing=1.15)
     pill = c.rect(W / 2 - 26, BODY_Y + BODY_H / 2 - 18, 52, 36, c.t.bg, c.t.border, shape=MSO_SHAPE.ROUNDED_RECTANGLE)
     pill.adjustments[0] = 0.5
     c.text(W / 2 - 26, BODY_Y + BODY_H / 2 - 18, 52, 36, "vs", 15, c.t.muted, font=MONO, bold=True,
@@ -1306,8 +1323,19 @@ def closing_slide(c: Canvas, p: dict) -> None:
     c.bar(PAD_X + 24, 220, 64, 4, c.t.accent)
     size = 52 if len(p["title"]) > 40 else 64
     c.text(PAD_X + 24, 250, 520, 300, p["title"], size, c.t.fg, font=DISPLAY, bold=True, spacing=0.95)
-    points = [" — ".join(x for x in (cd["title"], cd["body"]) if x) for cd in p["cards"]] + p["texts"]
-    bullets(c, [x for x in points if x][:4], x=700, y=PAD_TOP + 24, w=W - 700 - PAD_X - 24, h=H - PAD_TOP - PAD_BOTTOM - 48, size=22)
+    points = [x for x in ([" — ".join(x for x in (cd["title"], cd["body"]) if x) for cd in p["cards"]] + p["texts"]) if x][:4]
+    x0, w0 = 700, W - 700 - PAD_X - 24
+    if 0 < len(points) <= 2:
+        # «statement»: bitta-ikkita fikr — ro'yxat emas, sarlavha bilan bir balandlikdagi o'qiladigan paragraf
+        sizes = [22 if len(t) < 260 else 19 for t in points]
+        hs = [_est_lines(t, w0 - 28, sz, 0.5) * sz * 1.32 for t, sz in zip(points, sizes)]
+        y = max(PAD_TOP + 24, 250 + 150 - (sum(hs) + 36 * (len(hs) - 1)) / 2)
+        for t, sz, hh in zip(points, sizes, hs):
+            c.bar(x0, y + 4, 3, hh - 6, c.t.accent)
+            c.text(x0 + 28, y, w0 - 28, hh + 8, t, sz, c.t.fg, spacing=1.2)
+            y += hh + 36
+        return
+    bullets(c, points, x=x0, y=PAD_TOP + 24, w=w0, h=H - PAD_TOP - PAD_BOTTOM - 48, size=22)
 
 
 def fetch_image(url: str) -> Optional[bytes]:
