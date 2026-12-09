@@ -383,9 +383,9 @@ def _anim_file_id(res: dict) -> str:
 
 
 async def _send_design_3d(tg: Telegram, chat_id: str, idx: int, message_id: int | None) -> None:
-    from bot import mesh3d
+    from bot import canvas3d
     key = designs.keys()[idx]
-    ck = "anim3d:" + mesh3d.anim_cache_key(key)
+    ck = "anim3d:" + canvas3d.anim_cache_key(key)
     cap, kb = _design_caption_3d(idx), _design_keyboard(idx)
     fid = _ANIM_FILE_IDS.get(ck)
     if not fid:
@@ -406,7 +406,7 @@ async def _send_design_3d(tg: Telegram, chat_id: str, idx: int, message_id: int 
         log.info("3D file_id eskirgan (%s): %s — qayta yuklanadi", ck, res.get("description"))
         _ANIM_FILE_IDS.pop(ck, None)
     await tg.call("sendChatAction", chat_id=chat_id, action="upload_video")
-    path = await asyncio.to_thread(mesh3d.anim_path, key)
+    path = await asyncio.to_thread(canvas3d.anim_path, key)
     if path is None:
         # animatsiya chiqmasa — oddiy namuna (foydalanuvchi baribir tanlay oladi)
         await _send_design_photo(tg, chat_id, idx, message_id)
@@ -521,7 +521,8 @@ async def _run_generation(tg: Telegram, chat_id: str, raw: str) -> None:
         if progress:
             await progress("Fayl yig'ilyapti…")
         # .pptx yig'ish CPU+tarmoq (bir necha soniya) — boshqa foydalanuvchilarni to'xtatmasin
-        data = await asyncio.to_thread(pptx_build.build, deck, bundle_id, language="uz", threed=threed)
+        data = await asyncio.to_thread(pptx_build.build, deck, bundle_id, language="uz",
+                                       threed=threed, topic=topic)
     except ai.ProviderError as e:
         log.warning("provayder xato (taqdimot · %s): %s", topic, e)
         await _refund(chat_id, charged)

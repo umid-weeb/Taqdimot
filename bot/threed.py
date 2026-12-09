@@ -267,15 +267,13 @@ def _header(sc: "Scene", title: str, idx: int, subtitle: str = "") -> int:
 
 
 # ============================================================ layoutlar
-def _render_cover(sc: "Scene", title, subtitle, agenda, total, hero: bool = False) -> None:
-    """hero=True: o'ng tomon haqiqiy 3D model (mesh3d / am3d:model3d) uchun bo'sh qoldiriladi."""
+def _render_cover(sc: "Scene", title, subtitle, agenda, total) -> None:
     pal = sc.pal
-    if not hero:
-        # orqa fonda ulkan 3D index "01"
-        big = _display_font(pal, int(360 * SC))
-        sc.dr.text((DW * 0.52, DH * 0.30), "01", font=big, fill=_mix(pal.dark_field(), sc.acc, 0.22) + (255,))
+    # orqa fonda ulkan 3D index "01"
+    big = _display_font(pal, int(360 * SC))
+    sc.dr.text((DW * 0.52, DH * 0.30), "01", font=big, fill=_mix(pal.dark_field(), sc.acc, 0.22) + (255,))
     # markaziy shisha hero panel
-    px0, py0, px1, py1 = PAD, int(DH * 0.26), int(DW * (0.6 if hero else 0.66)), int(DH * 0.78)
+    px0, py0, px1, py1 = PAD, int(DH * 0.26), int(DW * 0.66), int(DH * 0.78)
     sc.glass((px0, py0, px1, py1), radius=28 * SC, alpha=120)
     # accent ekstruziya tagbar
     sc.block((px0 + 44 * SC, py0 + 60 * SC, px0 + 150 * SC, py0 + 72 * SC), sc.acc, depth=10 * SC, radius=6 * SC)
@@ -284,16 +282,6 @@ def _render_cover(sc: "Scene", title, subtitle, agenda, total, hero: bool = Fals
            sc.ink, maxlines=3, min_px=int(40 * SC))
     # suzuvchi reja chiplari
     items = (agenda or ["Kirish", "Tahlil", "Xulosa"])[:3]
-    if hero:
-        # model o'ngda — reja panel ostida bir qatorda
-        x = px0 + 8 * SC
-        for i, it in enumerate(items):
-            sc.chip(x + 22 * SC, DH * 0.855, f"{i + 1:02d}", sc.acc2 if i % 2 else sc.acc, px=int(18 * SC))
-            lbl = (it or "")[:22]
-            f = _sans(int(17 * SC), True)
-            sc.dr.text((x + 56 * SC, DH * 0.855 - 12 * SC), lbl, font=f, fill=sc.ink + (235,))
-            x += 56 * SC + sc.dr.textlength(lbl, font=f) + 40 * SC
-        items = []
     for i, it in enumerate(items):
         sc.chip(DW * 0.80, DH * (0.34 + i * 0.16), f"{i + 1:02d}", sc.acc2 if i % 2 else sc.acc, px=int(24 * SC))
         sc.dr.text((DW * 0.80 + 60 * SC, DH * (0.34 + i * 0.16) - 14 * SC), (it or "")[:24],
@@ -406,30 +394,21 @@ def _render_bullets(sc: "Scene", title, idx, total, texts, brand) -> None:
     _footer(sc, idx, total, brand)
 
 
-def _render_closing(sc: "Scene", title, subtitle, idx, total, brand, hero: bool = False) -> None:
-    # markaziy ulkan 3D shisha plastina (hero=True: chapga suriladi, o'ngda 3D model)
-    px0, py0, px1, py1 = ((int(DW * 0.06), int(DH * 0.30), int(DW * 0.6), int(DH * 0.70)) if hero
-                          else (int(DW * 0.14), int(DH * 0.30), int(DW * 0.86), int(DH * 0.70)))
-    mid = (px0 + px1) / 2
-    f, _ = _fit(sc.pal, sc.dr, (title or "Rahmat")[:30], px1 - px0 - 100 * SC, int(92 * SC), int(44 * SC))
-    lines = _wrap(sc.dr, title or "Rahmat", f, px1 - px0 - 100 * SC)[:2]
-    lh = f.getbbox("Ag")[3] * 0.98
-    title_end = py0 + 100 * SC + len(lines) * lh
-    if subtitle:                                   # izoh sarlavha ostiga sig'sin — panel kerak bo'lsa cho'ziladi
-        py1 = max(py1, int(title_end + 100 * SC))
+def _render_closing(sc: "Scene", title, subtitle, idx, total, brand) -> None:
+    # markaziy ulkan 3D shisha plastina
+    px0, py0, px1, py1 = int(DW * 0.14), int(DH * 0.30), int(DW * 0.86), int(DH * 0.70)
     sc.glass((px0, py0, px1, py1), radius=30 * SC, alpha=130)
-    sc.block((mid - 60 * SC, py0 + 56 * SC, mid + 60 * SC, py0 + 68 * SC),
+    sc.block((DW * 0.5 - 60 * SC, py0 + 56 * SC, DW * 0.5 + 60 * SC, py0 + 68 * SC),
              sc.acc, depth=10 * SC, radius=6 * SC)
-    for i, ln in enumerate(lines):
+    f, _ = _fit(sc.pal, sc.dr, (title or "Rahmat")[:30], px1 - px0 - 100 * SC, int(92 * SC), int(44 * SC))
+    for i, ln in enumerate(_wrap(sc.dr, title or "Rahmat", f, px1 - px0 - 100 * SC)[:2]):
         lw = sc.dr.textlength(ln, font=f)
-        sc.dr.text((mid - lw / 2, py0 + 100 * SC + i * lh), ln, font=f, fill=sc.ink + (255,))
+        sc.dr.text((DW * 0.5 - lw / 2, py0 + 100 * SC + i * f.getbbox("Ag")[3] * 0.98), ln,
+                   font=f, fill=sc.ink + (255,))
     if subtitle:
         sf = _sans(int(22 * SC))
-        sub = subtitle[:60]
-        while len(sub) > 8 and sc.dr.textlength(sub, font=sf) > (px1 - px0) - 90 * SC:
-            sub = sub[:-2].rstrip() + "…"
-        sw = sc.dr.textlength(sub, font=sf)
-        sc.dr.text((mid - sw / 2, py1 - 70 * SC), sub, font=sf, fill=sc.sub + (255,))
+        sw = sc.dr.textlength(subtitle[:60], font=sf)
+        sc.dr.text((DW * 0.5 - sw / 2, py1 - 70 * SC), subtitle[:60], font=sf, fill=sc.sub + (255,))
     _footer(sc, idx, total, brand)
 
 
@@ -453,16 +432,14 @@ def _event_lines(p: dict) -> list[str]:
 
 
 # ============================================================ ommaviy API
-def cover_png(key: str, title: str, subtitle: str = "", agenda=None, total: int | None = None,
-              hero: bool = False) -> bytes:
+def cover_png(key: str, title: str, subtitle: str = "", agenda=None, total: int | None = None) -> bytes:
     """3D muqova (1920×1080 PNG) — tekis `designs.cover_png` dan farqli, alohida sahna."""
     sc = Scene(key)
-    _render_cover(sc, title or "Taqdimot", subtitle or "", agenda, total, hero=hero)
+    _render_cover(sc, title or "Taqdimot", subtitle or "", agenda, total)
     return sc.to_png()
 
 
-def slide_png(key: str, layout: str, p: dict, idx: int, total: int, deck_title: str = "",
-              hero: bool = False) -> bytes | None:
+def slide_png(key: str, layout: str, p: dict, idx: int, total: int, deck_title: str = "") -> bytes | None:
     """Kontent slaydini to'liq 3D PNG qilib pishiradi. Qo'llab-quvvatlanmaydigan
     (jadval/grafik/xronologiya/matritsa/...) layoutlar uchun None qaytaradi —
     u holda pptx_v2 native (o'qiladigan) render'ga tushadi."""
@@ -471,8 +448,7 @@ def slide_png(key: str, layout: str, p: dict, idx: int, total: int, deck_title: 
         brand = (p.get("subtitle") or deck_title or "OsonSlayd")[:40]
         title = p.get("title") or deck_title or ""
         if layout == "closing":
-            _render_closing(sc, title or "Rahmat e'tiboringiz uchun", p.get("subtitle") or "", idx, total, brand,
-                            hero=hero)
+            _render_closing(sc, title or "Rahmat e'tiboringiz uchun", p.get("subtitle") or "", idx, total, brand)
         elif layout == "stat_grid" or (p.get("stats") and not p.get("cards")):
             _render_stats(sc, title, idx, total, p.get("stats") or [], brand)
         elif (layout == "matrix" or p.get("quadrants")) and not p.get("cards"):

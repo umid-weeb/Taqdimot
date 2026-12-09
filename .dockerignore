@@ -5,3 +5,4 @@ tests/
 *.db
 __pycache__/
 *.pyc
+tools/

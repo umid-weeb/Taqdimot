@@ -1,0 +1,57 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>html,body{margin:0;background:transparent}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/addons/":"/node_modules/three/examples/jsm/"}}</script>
+</head><body>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+// Turntable renderer: haqiqiy PBR (metallic/roughness, normal map), studiya muhit
+// yorug'ligi + kalit va kontur nur, ACES tonemapping, shaffof fon.
+const SIZE = Number(new URLSearchParams(location.search).get('size') || 512);
+const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1);
+renderer.setSize(SIZE, SIZE);
+renderer.setClearColor(0x000000, 0);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+const key = new THREE.DirectionalLight(0xfff4e6, 2.2); key.position.set(3, 5, 4); scene.add(key);
+const rim = new THREE.DirectionalLight(0xdfe8ff, 1.4); rim.position.set(-4, 3, -5); scene.add(rim);
+const camera = new THREE.PerspectiveCamera(30, 1, 0.01, 100);
+const pivot = new THREE.Group(); scene.add(pivot);
+
+window.loadModel = async (url, pitchDeg) => {
+  const gltf = await new GLTFLoader().loadAsync(url);
+  const obj = gltf.scene;
+  // markazlash va 1 birlikka masshtab
+  const box = new THREE.Box3().setFromObject(obj);
+  const size = box.getSize(new THREE.Vector3()), center = box.getCenter(new THREE.Vector3());
+  const s = 1 / Math.max(size.x, size.y, size.z);
+  obj.position.sub(center); obj.scale.setScalar(1);
+  const holder = new THREE.Group(); holder.add(obj); holder.scale.setScalar(s);
+  pivot.clear(); pivot.add(holder);
+  // kamera: butun aylanishda sig'adigan sfera radiusi bo'yicha
+  const r = 0.5 * Math.hypot(size.x, size.y, size.z) * s;
+  const dist = r / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2)) * 1.04;
+  const p = THREE.MathUtils.degToRad(pitchDeg);
+  camera.position.set(0, Math.sin(p) * dist, Math.cos(p) * dist);
+  camera.lookAt(0, 0, 0);
+  return { tris: renderer.info.render.triangles };
+};
+
+window.frame = (yawDeg) => {
+  pivot.rotation.y = THREE.MathUtils.degToRad(yawDeg);
+  renderer.render(scene, camera);
+  return renderer.domElement.toDataURL('image/png');
+};
+window.ready = true;
+</script>
+</body></html>

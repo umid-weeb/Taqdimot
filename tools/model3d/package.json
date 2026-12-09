@@ -1,0 +1,11 @@
+{
+  "name": "osonslayd-model3d-tools",
+  "private": true,
+  "description": "Dev-only: fetch CC0 models, pack to GLB, pre-render turntables. Not used at bot runtime.",
+  "type": "module",
+  "devDependencies": {
+    "@gltf-transform/cli": "^4.1.0",
+    "puppeteer-core": "^23.0.0",
+    "three": "^0.170.0"
+  }
+}

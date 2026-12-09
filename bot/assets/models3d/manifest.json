@@ -1,0 +1,550 @@
+{
+ "license_note": "All models: Poly Haven, CC0 1.0 (public domain).",
+ "models": [
+  {
+   "id": "bunsen_burner",
+   "name": "Bunzen gorelkasi",
+   "tags": [
+    "kimyo",
+    "laborator",
+    "modda",
+    "reaksiya",
+    "eksperiment",
+    "tajriba",
+    "химия",
+    "chemistr",
+    "experiment"
+   ],
+   "file": "bunsen_burner.glb",
+   "license": "CC0-1.0",
+   "source": "https://polyhaven.com/a/bunsen_burner",
+   "authors": [
+    "BKS"
+   ],
+   "bytes": 2131784
+  },
+  {
+   "id": "vintage_microscope",
+   "name": "Mikroskop",
+   "tags": [
+    "biolog",
+    "hujayra",
+    "mikrob",
+    "bakteri",
+    "fan",
+    "ilmiy",
+    "genetik",
+    "биолог",
+    "microscop",
+    "science"
+   ],
+   "file": "vintage_microscope.glb",
+   "license": "CC0-1.0",
+   "source": "https://polyhaven.com/a/vintage_microscope",
+   "authors": [
+    "Luis José Fernández Rodríguez"
+   ],
+   "bytes": 2866980
+  },
+  {
+   "id": "circuit_board",
+   "name": "Elektron plata",
+   "tags": [
+    "dastur",
+    "kompyuter",
+    "texnolog",
+    "sun'iy intellekt",
+    "suniy intellekt",
+    "intellekt",
+    "ai",
+    "it",
+    "elektron",
+    "robot",
+    "информат",
+    "computer",
+    "tech"
+   ],
+   "file": "circuit_board.glb",
+   "license": "CC0-1.0",
+   "source": "https://polyhaven.com/a/circuit_board",
+   "authors": [
+    "Benny Weimer"
+   ],
+   "bytes": 1001036
+  },
+  {
+   "id": "classic_laptop",
+   "name": "Noutbuk",
+   "tags": [
+    "internet",
+    "raqamli",
+    "onlayn",
+    "kiber",
+    "axborot",
+    "web",
+    "sayt",
+    "ilova",
+    "digital",
+    "цифров"
+   ],
+   "file": "classic_laptop.glb",
+   "license": "CC0-1.0",
+   "source": "https://polyhaven.com/a/classic_laptop",
+   "authors": [
+    "Arrangemonk"
+   ],
+   "bytes": 2180492
+  },
+  {
+   "id": "book_encyclopedia_set_01",
+   "name": "Ensiklopediya",
+   "tags": [
+    "tarix",
+    "adabiyot",
+    "kitob",
+    "til",
+    "she'r",
+    "yozuvchi",
+    "история",
+    "литератур",
+    "history",
+    "literatur"
+   ],
+   "file": "book_encyclopedia_set_01.glb",
+   "license": "CC0-1.0",
+   "source": "https://polyhaven.com/a/book_encyclopedia_set_01",
+   "authors": [
+    "John Malcolm"
+   ],
+   "bytes": 3080072
+  },
+  {
+   "id": "marble_bust_01",
+   "name": "Marmar byust",
+   "tags": [
+    "huquq",
+    "falsafa",
+    "qonun",
+    "davlat",
+    "antik",
+    "yunon",
+    "rim",
+    "право",
+    "философ",
+    "law",
+    "philosoph"
+   ],
+   "file": "marble_bust_01.glb",
+   "license": "CC0-1.0",
+   "source": "https://polyhaven.com/a/marble_bust_01",
+   "authors": [
+    "Rico Cilliers"
+   ],
+   "bytes": 897296
+  },
+  {
+   "id": "chess_set",
+   "name": "Shaxmat",
+   "tags": [
+    "strategiya",
+    "menejment",
+    "boshqaruv",
+    "mantiq",
+    "o'yin",
+    "raqobat",
+    "стратег",
+    "strategy",
+    "management"
+   ],
+   "file": "chess_set.glb",
+   "license": "CC0-1.0",
+   "source": "https://polyhaven.com/a/chess_set",
+   "authors": [
+    "Riley Queen"
+   ],
+   "bytes": 2329044
+  },
+  {
+   "id": "magnifying_glass_01",
+   "name": "Lupa",
+   "tags": [
+    "tadqiqot",
+    "tahlil",
+    "ilmiy ish",
+    "metodolog",
+    "kriminal",
+    "izlanish",
+    "исследов",
+    "research",
+    "analysis"
+   ],
+   "file": "magnifying_glass_01.glb",
+   "license": "CC0-1.0",
+   "source": "https://polyhaven.com/a/magnifying_glass_01",
+   "authors": [
+    "Nazar Borodavka"
+   ],
+   "bytes": 486468
+  },
+  {
+   "id": "vintage_binocular",
+   "name": "Qadimiy durbin",
+   "tags": [
+    "kosmos",
+    "astronom",
+    "koinot",
+    "kelajak",
+    "startap",
+    "innovatsi",
+    "kuzatuv",
+    "istiqbol",
+    "космос",
+    "space",
+    "future",
+    "vision"
+   ],
+   "file": "vintage_binocular.glb",
+   "license": "CC0-1.0",
+   "source": "https://polyhaven.com/a/vintage_binocular",
+   "authors": [
+    "Luke"
+   ],
+   "bytes": 2743048
+  },
+  {
+   "id": "CashRegister_01",
+   "name": "Kassa apparati",
+   "tags": [
+    "iqtisod",
+    "savdo",
+    "moliya",
+    "bank",
+    "pul",
+    "soliq",
+    "biznes",
+    "бизнес",
+    "эконом",
+    "econom",
+    "finance"
+   ],
+   "file": "CashRegister_01.glb",
+   "license": "CC0-1.0",
+   "source": "https://polyhaven.com/a/CashRegister_01",
+   "authors": [
+    "Joe Seabuhr"
+   ],
+   "bytes": 1019820
+  },
+  {
+   "id": "Megaphone_01",
+   "name": "Megafon",
+   "tags": [
+    "marketing",
+    "reklama",
+    "pr",
+    "brend",
+    "kommunikats",
+    "ommaviy",
+    "маркет",
+    "advert"
+   ],
+   "file": "Megaphone_01.glb",
+   "license": "CC0-1.0",
+   "source": "https://polyhaven.com/a/Megaphone_01",
+   "authors": [
+    "Ethan Simon-Law"
+   ],
+   "bytes": 775236
+  },
+  {
+   "id": "standing_chalkboard_01",
+   "name": "Doska",
+   "tags": [
+    "dars",
+    "pedagog",
+    "maktab",
+    "o'qituvchi",
+    "ta'lim",
+    "matemat",
+    "algebra",
+    "geometri",
+    "педагог",
+    "teach",
+    "math"
+   ],
+   "file": "standing_chalkboard_01.glb",
+   "license": "CC0-1.0",
+   "source": "https://polyhaven.com/a/standing_chalkboard_01",
+   "authors": [
+    "ParzivalCG"
+   ],
+   "bytes": 2615284
+  },
+  {
+   "id": "retro_multimeter",
+   "name": "Multimetr",
+   "tags": [
+    "fizika",
+    "elektr",
+    "energ",
+    "o'lchash",
+    "tok",
+    "kuchlanish",
+    "elektronika",
+    "физик",
+    "physic",
+    "electric"
+   ],
+   "file": "retro_multimeter.glb",
+   "license": "CC0-1.0",
+   "source": "https://polyhaven.com/a/retro_multimeter",
+   "authors": [
+    "elli moeller"
+   ],
+   "bytes": 1786332
+  },
+  {
+   "id": "antique_ceramic_vase_01",
+   "name": "Qadimiy ko'za",
+   "tags": [
+    "madaniy meros",
+    "arxeolog",
+    "san'at",
+    "hunarmand",
+    "madaniyat",
+    "meros",
+    "археолог",
+    "heritage",
+    "culture"
+   ],
+   "file": "antique_ceramic_vase_01.glb",
+   "license": "CC0-1.0",
+   "source": "https://polyhaven.com/a/antique_ceramic_vase_01",
+   "authors": [
+    "James Ray Cock"
+   ],
+   "bytes": 524976
+  },
+  {
+   "id": "potted_plant_02",
+   "name": "O'simlik",
+   "tags": [
+    "tabiat",
+    "ekolog",
+    "o'simlik",
+    "botanik",
+    "qishloq",
+    "atrof-muhit",
+    "yashil",
+    "эколог",
+    "ecolog",
+    "nature"
+   ],
+   "file": "potted_plant_02.glb",
+   "license": "CC0-1.0",
+   "source": "https://polyhaven.com/a/potted_plant_02",
+   "authors": [
+    "Rico Cilliers"
+   ],
+   "bytes": 2437060
+  },
+  {
+   "id": "seadogs_compass",
+   "name": "Kompas",
+   "tags": [
+    "geograf",
+    "sayohat",
+    "turizm",
+    "navigats",
+    "dengiz",
+    "xarita",
+    "география",
+    "geograph",
+    "travel"
+   ],
+   "file": "seadogs_compass.glb",
+   "license": "CC0-1.0",
+   "source": "https://polyhaven.com/a/seadogs_compass",
+   "authors": [
+    "Benny Weimer"
+   ],
+   "bytes": 2693076
+  },
+  {
+   "id": "drill_press_01",
+   "name": "Parmalash dastgohi",
+   "tags": [
+    "muhandis",
+    "sanoat",
+    "ishlab chiqarish",
+    "zavod",
+    "mexanik",
+    "texnik",
+    "инженер",
+    "engineer",
+    "industr"
+   ],
+   "file": "drill_press_01.glb",
+   "license": "CC0-1.0",
+   "source": "https://polyhaven.com/a/drill_press_01",
+   "authors": [
+    "Viktor"
+   ],
+   "bytes": 2110276
+  },
+  {
+   "id": "vintage_video_camera",
+   "name": "Videokamera",
+   "tags": [
+    "media",
+    "kino",
+    "jurnalist",
+    "televidenie",
+    "film",
+    "video",
+    "ommaviy axborot",
+    "журналист",
+    "media",
+    "film"
+   ],
+   "file": "vintage_video_camera.glb",
+   "license": "CC0-1.0",
+   "source": "https://polyhaven.com/a/vintage_video_camera",
+   "authors": [
+    "James Ray Cock",
+    "Jenelle van Heerden"
+   ],
+   "bytes": 2708100
+  },
+  {
+   "id": "vintage_grandfather_clock_01",
+   "name": "Qadimiy soat",
+   "tags": [
+    "vaqt",
+    "davr",
+    "asr",
+    "xronolog",
+    "tarixiy",
+    "время",
+    "time"
+   ],
+   "file": "vintage_grandfather_clock_01.glb",
+   "license": "CC0-1.0",
+   "source": "https://polyhaven.com/a/vintage_grandfather_clock_01",
+   "authors": [
+    "Yann Kervran",
+    "James Ray Cock"
+   ],
+   "bytes": 2987700
+  },
+  {
+   "id": "binder_notebook",
+   "name": "Daftar",
+   "tags": [
+    "konspekt",
+    "ofis",
+    "yozuv",
+    "eslatma",
+    "kundalik",
+    "reja",
+    "ish yuritish",
+    "конспект",
+    "notes",
+    "office"
+   ],
+   "file": "binder_notebook.glb",
+   "license": "CC0-1.0",
+   "source": "https://polyhaven.com/a/binder_notebook",
+   "authors": [
+    "DaDrood"
+   ],
+   "bytes": 1887996
+  },
+  {
+   "id": "pocket_watch",
+   "name": "Cho'ntak soati",
+   "tags": [
+    "vaqt",
+    "muddat",
+    "rejalashtirish",
+    "samaradorlik",
+    "tezlik",
+    "время",
+    "time",
+    "productiv"
+   ],
+   "file": "pocket_watch.glb",
+   "license": "CC0-1.0",
+   "source": "https://polyhaven.com/a/pocket_watch",
+   "authors": [
+    "PierreB3D"
+   ],
+   "bytes": 2071708
+  },
+  {
+   "id": "treasure_chest",
+   "name": "Xazina sandig'i",
+   "tags": [
+    "meros",
+    "xazina",
+    "boylik",
+    "qadimiy",
+    "afsona",
+    "sarguzasht",
+    "сокровищ",
+    "treasure",
+    "legacy"
+   ],
+   "file": "treasure_chest.glb",
+   "license": "CC0-1.0",
+   "source": "https://polyhaven.com/a/treasure_chest",
+   "authors": [
+    "Rico Cilliers"
+   ],
+   "bytes": 2043412
+  },
+  {
+   "id": "medical_box",
+   "name": "Tibbiy quti",
+   "tags": [
+    "tibbiyot",
+    "salomatlik",
+    "kasallik",
+    "shifokor",
+    "dori",
+    "gigiyen",
+    "birinchi yordam",
+    "медицин",
+    "medic",
+    "health"
+   ],
+   "file": "medical_box.glb",
+   "license": "CC0-1.0",
+   "source": "https://polyhaven.com/a/medical_box",
+   "authors": [
+    "Ulan Cabanilla"
+   ],
+   "bytes": 1971396
+  },
+  {
+   "id": "Ukulele_01",
+   "name": "Ukulele",
+   "tags": [
+    "musiqa",
+    "qo'shiq",
+    "cholg'u",
+    "san'at",
+    "kuy",
+    "музык",
+    "music"
+   ],
+   "file": "Ukulele_01.glb",
+   "license": "CC0-1.0",
+   "source": "https://polyhaven.com/a/Ukulele_01",
+   "authors": [
+    "Joseph Burgan"
+   ],
+   "bytes": 806352
+  }
+ ]
+}

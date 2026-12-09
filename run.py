@@ -13,7 +13,7 @@ import sys
 # `bot` paketini topish uchun (buyurtma/ ildizi)
 sys.path.insert(0, __file__.rsplit("/", 1)[0])
 
-from bot import ai, config, db as dbm, designs, images, mesh3d, quiz  # noqa: E402
+from bot import ai, config, db as dbm, canvas3d, designs, images, quiz  # noqa: E402
 from bot.handler import handle_update        # noqa: E402
 from bot.tg import Telegram                  # noqa: E402
 
@@ -76,7 +76,7 @@ async def run_polling(stop: asyncio.Event | None = None) -> None:
     async with dbm.Session() as db:          # admin paneldagi AI sozlamalarini keshga yuklash
         await ai.refresh_from_db(db)
     images.set_stock_keys(config.UNSPLASH_ACCESS_KEY, config.PEXELS_API_KEY)  # ixtiyoriy stock foto
-    mesh3d.warm_all_async(designs.keys())    # 3D karusel animatsiyalari fon thread'da (bir marta)
+    canvas3d.warm_all_async(designs.keys())    # 3D karusel animatsiyalari fon thread'da (bir marta)
     async with Telegram() as tg:
         me = await tg.get_me()
         if not me.get("ok"):
