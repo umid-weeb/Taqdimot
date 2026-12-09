@@ -688,6 +688,10 @@ async def _on_callback(tg: Telegram, db, cq: dict) -> None:
     uid = str(frm.get("id") or chat_id)
     if (chat.get("type")) == "private":
         await dbm.upsert_user(db, chat_id, frm)
+        # darhol commit: aks holda users qatori shu update oxirigacha qulflangan qoladi va ichkaridagi
+        # alohida sessiyalar (_charge, karusel file_id keshi) 30 s kutib «database is locked» bilan
+        # yiqiladi — shu vaqt chat navbati ham to'xtaydi (foydalanuvchi bosgan tugmalar javobsiz).
+        await db.commit()
 
     # test qo'shish (UPLOAD/AI holati handler'da — admin modulida emas)
     if data.startswith("adm:tadd:"):
