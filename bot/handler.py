@@ -171,7 +171,7 @@ async def _on_message(tg: Telegram, db, msg: dict) -> None:
                 referrer.balance = (referrer.balance or 0) + config.REFERRAL_BONUS
                 try:
                     await tg.send_message(ref, f"🎉 Yangi do'st taklifingiz orqali qo'shildi! "
-                                               f"+{config.REFERRAL_BONUS} kredit. Rahmat!")
+                                               f"+{pricing.fmt(config.REFERRAL_BONUS)}. Rahmat!")
                 except Exception:  # noqa: BLE001
                     pass
         await db.commit()
@@ -333,9 +333,15 @@ _DESIGN_CHOICE_KB = {"inline_keyboard": [
 
 
 async def _send_design_choice(tg: Telegram, chat_id: str, label: str) -> None:
-    await tg.send_message(chat_id, f"<b>{label}</b>\n\n🎨 Dizaynni qanday tanlaymiz?\n\n"
-                                   "• <b>✨ Avtomatik</b> — tizim mavzuga mos dizaynni o'zi topadi\n"
-                                   "• <b>🎨 O'zim tanlayman</b> — 26 dizayndan tanlaysiz",
+    if _is_pro(chat_id):
+        body = ("• <b>✨ Avtomatik</b> — AI art-direktor mavzuingizni tahlil qilib uslub, ranglar va "
+                "hikoya oqimini o'zi tuzadi (har taqdimot takrorlanmas)\n"
+                f"• <b>🎨 O'zim tanlayman</b> — {len(artdirect.DIRECTIONS)} ta uslubdan tanlaysiz, ranglarni "
+                "baribir mavzuga moslab AI tanlaydi")
+    else:
+        body = ("• <b>✨ Avtomatik</b> — tizim mavzuga mos dizaynni o'zi topadi\n"
+                f"• <b>🎨 O'zim tanlayman</b> — {designs.count()} dizayndan tanlaysiz")
+    await tg.send_message(chat_id, f"<b>{label}</b>\n\n🎨 Dizaynni qanday tanlaymiz?\n\n{body}",
                           reply_markup=_DESIGN_CHOICE_KB)
 
 
@@ -423,8 +429,14 @@ async def _send_design_3d(tg: Telegram, chat_id: str, idx: int, message_id: int 
         log.warning("3D animatsiya yuborilmadi: %s", res.get("description"))
 
 
+# AI art-direktor ishlatadigan tariflar (egasi qarori 2026-12-09: oddiy taqdimot ham — 3-yo'l).
+# 3D o'z 26 ta dizayni va 3D sahnalari bilan qoladi (canvas3d shu dizaynlarga bog'langan).
+_ARTDIRECT_KEYS = ("slides:taqdimot", "slides:pro")
+
+
 def _is_pro(chat_id: str) -> bool:
-    return GEN.get(chat_id, {}).get("key") == "slides:pro"
+    """Karusel 8 ta art-direktor uslubini ko'rsatadimi (26 ta statik dizayn o'rniga)."""
+    return GEN.get(chat_id, {}).get("key") in _ARTDIRECT_KEYS
 
 
 def _direction_keyboard(idx: int) -> dict:
@@ -442,7 +454,7 @@ def _direction_keyboard(idx: int) -> dict:
 
 def _direction_caption(idx: int) -> str:
     d = artdirect.DIRECTIONS[idx]
-    return (f"💼 <b>{d.name}</b>  ·  {idx + 1}/{len(artdirect.DIRECTIONS)}\n<i>{d.tagline}</i>\n\n"
+    return (f"🎨 <b>{d.name}</b>  ·  {idx + 1}/{len(artdirect.DIRECTIONS)}\n<i>{d.tagline}</i>\n\n"
             "Bu — uslub (kompozitsiya va tipografika). Ranglarni AI art-direktor <b>aynan sizning "
             "mavzuingizga</b> moslab tanlaydi, muqovaga mavzuga oid haqiqiy rasm qo'yiladi — shuning "
             "uchun har bir taqdimot takrorlanmas chiqadi.\n\n"
@@ -500,18 +512,25 @@ async def _pick_design(tg: Telegram, db, chat_id: str, key: str, name: str) -> N
                                    "Ixtiyoriy: «Amir Temur, 12 slayd».\n/bekor — bekor qilish.")
 
 
+def _topup_hint(chat_id: str) -> str:
+    """Balansni qanday to'ldirish: hozircha admin orqali (Click keyinroq). ID — admin topishi uchun."""
+    contact = config.TOPUP_CONTACT
+    who = f"admin {contact}" if contact else "admin"
+    return (f"💳 <b>To'ldirish:</b> {who} ga yozing va ID'ingizni yuboring: <code>{chat_id}</code>\n"
+            "🎁 Yoki «Bepul olish» orqali do'st taklif qilib bonus to'plang.")
+
+
 async def _charge(tg: Telegram, chat_id: str, key: str) -> tuple[bool, int]:
     """Xizmat narxi bo'lsa balansdan ATOMIK yechadi. Yetmasa foydalanuvchiga xabar.
 
     Qaytaradi: (ok, charged). ok=False => generatsiya to'xtatiladi.
-    charged = yechilgan kredit (refund uchun)."""
+    charged = yechilgan summa (refund uchun)."""
     async with dbm.Session() as db:
         ok, price, bal = await pricing.charge(db, chat_id, key)
     if not ok:
         await tg.send_message(chat_id, "🪙 <b>Mablag' yetarli emas</b>\n\n"
-                              f"Bu xizmat narxi: <b>{price}</b> kredit.\n"
-                              f"Balansingiz: <b>{bal}</b> kredit.\n\n"
-                              "🎁 «Bepul olish» tugmasi orqali do'st taklif qilib kredit to'plang.")
+                              f"Bu xizmat narxi: <b>{pricing.fmt(price)}</b>.\n"
+                              f"Balansingiz: <b>{pricing.fmt(bal)}</b>.\n\n" + _topup_hint(chat_id))
         return False, 0
     return True, (price if ok else 0)
 
@@ -542,8 +561,9 @@ async def _run_generation(tg: Telegram, chat_id: str, raw: str) -> None:
     picked = st.get("design")
     # «auto» yoki tanlanmagan bo'lsa — mavzuga mos dizaynni o'zi topadi
     pro_direction = ""
-    if gen_key == "slides:pro":
-        # Professional: dizaynni AI art-direktor generatsiya oldidan tuzadi (bot/artdirect.py)
+    if gen_key in _ARTDIRECT_KEYS:
+        # Taqdimot va Professional: dizaynni AI art-direktor generatsiya oldidan tuzadi (bot/artdirect.py).
+        # Professional'dan farqi — kontent darajasi (tier="pro": kuchli model, konsalting tuzilmasi).
         pro_direction = picked[4:] if (picked or "").startswith("dir:") else "auto"
         bundle_id, bundle_name = "", ""
     else:
@@ -848,7 +868,7 @@ async def _show_settings(tg: Telegram, db, chat_id: str) -> None:
     txt = (f"⚙️ <b>Sozlamalar</b>\n\n"
            f"👤 Ism: {u.name if u else '—'}\n"
            f"📞 Tel: {u.phone if (u and u.phone) else '—'}\n"
-           f"🪙 Balans: {u.balance if u else 0} kredit\n"
+           f"🪙 Balans: {pricing.fmt(u.balance if u else 0)}\n"
            f"📅 Ro'yxatdan: {joined}\n"
            f"🌐 Til: {_LANGS.get(lang, lang)}\n\n"
            "Generatsiya tilini tanlang:")
@@ -863,11 +883,11 @@ async def _show_free(tg: Telegram, db, chat_id: str) -> None:
     cnt = await dbm.referral_count(db, chat_id)
     bal = u.balance if u else 0
     link = f"https://t.me/{uname}?start=ref{chat_id}" if uname else "—"
-    txt = (f"🎁 <b>Bepul kredit olish</b>\n\n"
+    txt = (f"🎁 <b>Bepul bonus olish</b>\n\n"
            f"Do'stlaringizni taklif qiling — har bir ro'yxatdan o'tgan do'st uchun "
-           f"<b>{config.REFERRAL_BONUS} kredit</b> olasiz (do'stingiz ham {config.REFERRAL_WELCOME} kredit).\n\n"
+           f"<b>{pricing.fmt(config.REFERRAL_BONUS)}</b> olasiz (do'stingiz ham {pricing.fmt(config.REFERRAL_WELCOME)}).\n\n"
            f"👥 Takliflaringiz: <b>{cnt}</b>\n"
-           f"🪙 Balansingiz: <b>{bal}</b> kredit\n\n"
+           f"🪙 Balansingiz: <b>{pricing.fmt(bal)}</b>\n\n"
            f"🔗 Shaxsiy havolangiz:\n<code>{link}</code>")
     kb = None
     if uname:
@@ -887,13 +907,14 @@ async def _on_action(tg: Telegram, db, chat_id: str, uid: str, key: str) -> None
         GEN[chat_id] = {"key": key, "style": style, "n": n, "design": None, "await_topic": False}
         price = await pricing.get_price(db, key)
         if price > 0:
-            await tg.send_message(chat_id, f"💵 <b>{label}</b> narxi: <b>{price}</b> kredit "
+            await tg.send_message(chat_id, f"💵 <b>{label}</b> narxi: <b>{pricing.fmt(price)}</b> "
                                            "(generatsiya boshlanganda yechiladi).")
         await _send_design_choice(tg, chat_id, label)
         return
     if key == "u:balance":
         u = (await db.scalars(dbm.select(dbm.User).where(dbm.User.chat_id == chat_id))).first()
-        await tg.send_message(chat_id, f"💰 Balans: <b>{u.balance if u else 0}</b> kredit")
+        await tg.send_message(chat_id, f"💰 Balans: <b>{pricing.fmt(u.balance if u else 0)}</b>\n\n"
+                                       + _topup_hint(chat_id))
         return
     if key == "u:files":
         await _show_files(tg, db, chat_id)
@@ -910,7 +931,7 @@ async def _on_action(tg: Telegram, db, chat_id: str, uid: str, key: str) -> None
             return
         JOB[chat_id] = {"key": key}
         price = await pricing.get_price(db, key)
-        note = f"\n💵 Narxi: <b>{price}</b> kredit (generatsiya boshlanganda yechiladi)." if price > 0 else ""
+        note = f"\n💵 Narxi: <b>{pricing.fmt(price)}</b> (generatsiya boshlanganda yechiladi)." if price > 0 else ""
         await tg.send_message(chat_id, f"<b>{menu.label_of(key)}</b> tanlandi.{note}\n"
                                        "✍️ Endi <b>mavzuni</b> yozib yuboring.")
         return

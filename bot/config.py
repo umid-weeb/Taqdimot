@@ -64,10 +64,12 @@ OSONSLAYD_BOT_URL = _clean(os.getenv("OSONSLAYD_BOT_URL"))
 # Til kodi -> AI promptida ishlatiladigan til nomi (generatsiya tili).
 LANG_NAME = {"uz": "o'zbek", "ru": "русский", "en": "English"}
 
-# --- referral (bepul kredit) ---
+# --- referral (bepul bonus, so'mda; 1 kredit = 1 so'm) ---
 # Taklif qilingan do'st ro'yxatdan o'tganda: taklif qilgan va yangi foydalanuvchi oladigan kredit.
-REFERRAL_BONUS = int(_clean(os.getenv("REFERRAL_BONUS")) or "5")
-REFERRAL_WELCOME = int(_clean(os.getenv("REFERRAL_WELCOME")) or "3")
+REFERRAL_BONUS = int(_clean(os.getenv("REFERRAL_BONUS")) or "500")    # so'm
+# Balans to'ldirish uchun murojaat (masalan @admin_username); bo'sh bo'lsa «admin».
+TOPUP_CONTACT = _clean(os.getenv("TOPUP_CONTACT")) or ""
+REFERRAL_WELCOME = int(_clean(os.getenv("REFERRAL_WELCOME")) or "300")  # so'm
 
 
 def provider_key(name: str) -> str:

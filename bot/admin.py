@@ -169,15 +169,19 @@ async def _refresh_ai(db) -> None:
     await ai.refresh_from_db(db)
 
 
+def _topup_kb(cid: str) -> dict:
+    return {"inline_keyboard": [[{"text": "💳 Balansni to'ldirish", "callback_data": f"adm:topup:{cid}"}]]}
+
+
 # ----------------------------------------------------------------- narxlar
 async def _prices_view(db) -> tuple[str, dict]:
     prices = await pricing.get_all(db)
-    lines = ["💵 <b>Xizmat narxlari</b> (kredit)",
+    lines = ["💵 <b>Xizmat narxlari</b> (so'm; 1 kredit = 1 so'm)",
              "Har bir xizmat narxini o'zgartiring. <b>0</b> = tekin.", ""]
     rows: list = []
     for key, label in pricing.SERVICES:
         p = prices.get(key, 0)
-        tag = "🆓 tekin" if p <= 0 else f"🪙 {p} kredit"
+        tag = "🆓 tekin" if p <= 0 else f"🪙 {pricing.fmt(p)}"
         lines.append(f"• {label} — <b>{tag}</b>")
         rows.append([{"text": f"✏️ {label}: {p if p > 0 else 'tekin'}",
                       "callback_data": f"adm:price:set:{key}"}])
@@ -201,7 +205,8 @@ async def _users_view(db) -> str:
 async def user_card(db, u: dbm.User) -> str:
     uname = f"@{u.username}" if u.username else "—"
     return (f"👤 <b>Foydalanuvchi</b>\n🆔 <code>{u.chat_id}</code>\n👤 {u.name or '—'}\n🔗 {uname}\n"
-            f"📞 {u.phone or 'kiritilmagan'}\n📝 testlar: {u.tests_passed} · ✅ to‘g‘ri: {u.correct_answers}\n"
+            f"📞 {u.phone or 'kiritilmagan'}\n🪙 balans: <b>{pricing.fmt(u.balance or 0)}</b>\n"
+            f"📝 testlar: {u.tests_passed} · ✅ to‘g‘ri: {u.correct_answers}\n"
             f"holat: {'🚫 bloklangan' if u.is_blocked else ('⏸ botni to‘xtatgan' if u.is_stopped else '🟢 faol')}")
 
 
@@ -253,7 +258,6 @@ def _bc_templates_view() -> tuple[str, dict]:
 
 def _bc_composer_view(chat_id: str) -> tuple[str, dict]:
     d = BC_DRAFT.get(str(chat_id)) or {"text": "", "btn_text": "", "url": ""}
-    text = d.get("text") or "<i>(matn yo'q)</i>"
     btn = d.get("btn_text") or "—"
     url = d.get("url") or "—"
     preview = (f"👁 <b>Ko'rinishi:</b>\n\n{d.get('text') or '<i>(matn yo‘q)</i>'}\n"
@@ -351,13 +355,13 @@ async def handle_owner_text(tg: Telegram, db, chat_id: str, text: str, msg_id: i
         PENDING.pop(str(chat_id), None)
         raw = text.strip()
         if not raw.lstrip("-").isdigit() or int(raw) < 0:
-            await tg.send_message(chat_id, "❌ Narx — manfiy bo'lmagan butun son (0 = tekin). Masalan: 0, 5, 25.")
+            await tg.send_message(chat_id, "❌ Narx — manfiy bo'lmagan butun son, so'mda (0 = tekin). Masalan: 0, 3000, 10000.")
             return True
         if key in pricing.SERVICE_KEYS:
             val = await pricing.set_price(db, key, int(raw))
             await tg.send_message(chat_id, f"✅ <b>{pricing.label_of(key)}</b> narxi: "
                                            f"<b>{val if val > 0 else 'tekin'}</b>"
-                                           f"{'' if val <= 0 else ' kredit'}.")
+                                           f"{'' if val <= 0 else ' so' + chr(39) + 'm'}.")
             t, kb = await _prices_view(db)
             await tg.send_message(chat_id, t, reply_markup=kb)
         return True
@@ -381,7 +385,33 @@ async def handle_owner_text(tg: Telegram, db, chat_id: str, text: str, msg_id: i
     if mode == "search":
         PENDING.pop(str(chat_id), None)
         u = await dbm.user_by_query(db, text)
-        await tg.send_message(chat_id, await user_card(db, u) if u else "❌ Topilmadi.")
+        if not u:
+            await tg.send_message(chat_id, "❌ Topilmadi.")
+            return True
+        await tg.send_message(chat_id, await user_card(db, u), reply_markup=_topup_kb(u.chat_id))
+        return True
+    if mode.startswith("topup:"):
+        cid = mode.split(":", 1)[1]
+        PENDING.pop(str(chat_id), None)
+        raw = text.strip().replace(" ", "").replace("\u202f", "").replace("_", "")
+        if not raw.lstrip("+-").isdigit() or int(raw) == 0 or abs(int(raw)) > 10_000_000:
+            await tg.send_message(chat_id, "❌ Summa — butun son, so'mda (masalan 10000; ayirish uchun -3000).")
+            return True
+        amount = int(raw)
+        ok, bal = await pricing.topup(db, cid, amount)
+        if not ok:
+            await tg.send_message(chat_id, f"❌ Bajarilmadi: foydalanuvchi topilmadi yoki balans manfiyga tushadi "
+                                           f"(hozir {pricing.fmt(bal)}).")
+            return True
+        log.info("admin %s balans o'zgartirdi: %s %+d → %d", chat_id, cid, amount, bal)
+        await tg.send_message(chat_id, f"✅ <code>{cid}</code> balansi {'+' if amount > 0 else '−'}"
+                                       f"{pricing.fmt(abs(amount))} → <b>{pricing.fmt(bal)}</b>")
+        if amount > 0:
+            try:
+                await tg.send_message(cid, f"💳 Balansingiz <b>+{pricing.fmt(amount)}</b> to'ldirildi.\n"
+                                           f"🪙 Joriy balans: <b>{pricing.fmt(bal)}</b>")
+            except Exception:  # noqa: BLE001 — foydalanuvchi botni to'xtatgan bo'lishi mumkin
+                pass
         return True
     if mode == "channel":
         PENDING.pop(str(chat_id), None)
@@ -455,9 +485,13 @@ async def handle_callback(tg: Telegram, db, chat_id: str, message_id: int, data:
         PENDING[str(chat_id)] = f"price:{key}"
         cur = await pricing.get_price(db, key)
         await tg.edit_message(chat_id, message_id,
-                              f"💵 <b>{pricing.label_of(key)}</b> narxini yuboring (kredit).\n"
+                              f"💵 <b>{pricing.label_of(key)}</b> narxini yuboring (so'mda, masalan 3000).\n"
                               f"Hozir: <b>{cur if cur > 0 else 'tekin'}</b>. Tekin qilish uchun <b>0</b> yuboring. "
                               "Bekor: /bekor", reply_markup=_back("adm:price"))
+    elif action == "topup" and len(p) == 3 and p[2].lstrip("-").isdigit():
+        PENDING[str(chat_id)] = f"topup:{p[2]}"
+        await tg.send_message(chat_id, f"💳 <code>{p[2]}</code> uchun summani yuboring (so'mda).\n"
+                                       "Masalan: <b>10000</b> — qo'shish, <b>-3000</b> — ayirish. Bekor: /bekor")
     elif action == "users":
         await tg.edit_message(chat_id, message_id, await _users_view(db), reply_markup=_back())
     elif action == "search":
