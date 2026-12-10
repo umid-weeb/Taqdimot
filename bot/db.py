@@ -41,6 +41,8 @@ class User(Base):
     is_stopped: Mapped[bool] = mapped_column(Boolean, default=False)  # foydalanuvchi botni bloklagan
     tests_passed: Mapped[int] = mapped_column(Integer, default=0)      # quiz: tugatgan testlar
     correct_answers: Mapped[int] = mapped_column(Integer, default=0)   # quiz: to'g'ri javoblar
+    # titul varaq ma'lumotlari (JSON: otm, fakultet, kafedra, yonalish, fan, guruh, fio, rahbar, shahar)
+    titul: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
@@ -104,7 +106,8 @@ async def init_db() -> None:
         await conn.run_sync(Base.metadata.create_all)
         # Yengil migratsiya: mavjud «users» jadvaliga yangi ustunlar (create_all ularni qo'shmaydi).
         for col, ddl in (("language", "VARCHAR(8) DEFAULT 'uz'"),
-                         ("referred_by", "VARCHAR(32) DEFAULT ''")):
+                         ("referred_by", "VARCHAR(32) DEFAULT ''"),
+                         ("titul", "TEXT DEFAULT ''")):
             try:
                 await conn.exec_driver_sql(f"ALTER TABLE users ADD COLUMN {col} {ddl}")
             except Exception:  # noqa: BLE001 — ustun allaqachon bor

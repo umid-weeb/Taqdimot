@@ -7,26 +7,32 @@ Clue'lar matn sifatida (Gorizontal / Vertikal) yuboriladi. AI yo'q bo'lsa AIErro
 from __future__ import annotations
 
 import asyncio
+import html
 import io
 import re
 from dataclasses import dataclass, field
 
 from . import ai, gfx
 
+
 def _sys(language: str) -> str:
     return (
         "Sen krossvord uchun so'z-ta'rif juftliklarini tuzasan. Faqat JSON massiv qaytar: "
         '[{"word":"...","clue":"..."}]. Qoidalar: word — BITTA so\'z, 3-10 ta harf, '
-        "probel/tire/apostrofsiz (masalan O'zR emas OZR); clue — o'sha so'zning qisqa "
-        "ta'rifi yoki savoli (so'zning o'zi clue ichida bo'lmasin). 12-14 ta juftlik ber, "
+        "probel va tiresiz, qisqartma emas; o' va g' harflari to'g'ri yozilsin (O'QITUVCHI); "
+        "clue — o'sha so'zning qisqa ta'rifi yoki savoli, javob bilan bir xil son va zamonda; "
+        "javob so'zi yoki uning o'zagi clue ichida bo'lmasin. 12-14 ta juftlik ber, "
         "so'zlar bir-biri bilan umumiy harflarga ega bo'lsin. "
         f"MUHIM: word va clue — barchasi {language} tilida bo'lsin."
     )
 
 
+Word = tuple  # harflar: o'zbek lotinidagi O' va G' — bitta katak («O'QITUVCHI» → O', Q, I, ...)
+
+
 @dataclass
 class _Placed:
-    word: str
+    word: Word
     clue: str
     r: int
     c: int
@@ -41,16 +47,38 @@ class Puzzle:
     cols: int = 0
 
 
-def _norm_word(w: str) -> str:
-    """Katta harflarga keltiradi, apostrof/probel/belgilarni olib tashlaydi.
-    Lotin va kirill harflari saqlanadi (o'zbek/ingliz — lotin, rus — kirill)."""
-    w = (w or "").replace("'", "").replace("'", "").replace("ʻ", "").replace("`", "")
-    w = re.sub(r"[^A-Za-zА-Яа-яЁё]", "", w).upper()
-    return w
+_APOS = "'‘’ʻʼ`´"
 
 
-async def _ai_words(topic: str, language: str) -> list[tuple[str, str]]:
-    data = await ai.complete(_sys(language), f"Mavzu: {topic}", json_mode=True, temperature=0.8, max_tokens=2000)
+def _norm_word(w: str) -> Word:
+    """So'z → katta harflar ketma-ketligi. O'zbek lotinidagi O' va G' bitta harf (bitta katak):
+    apostrofni olib tashlash so'zni buzardi («O'QITUVCHI» → «OQITUVCHI»). Boshqa apostrof
+    (tutuq belgisi: «MA'NO») katak olmaydi. Lotin va kirill harflari saqlanadi."""
+    w = (w or "").strip().upper()
+    out: list[str] = []
+    for ch in w:
+        if ch in _APOS:
+            if out and out[-1] in ("O", "G"):
+                out[-1] += "'"
+            continue
+        if re.match(r"[A-ZА-ЯЁЎҚҒҲ]", ch):
+            out.append(ch)
+    return tuple(out)
+
+
+def _stem_in_clue(word: Word, clue: str) -> bool:
+    """Javob (yoki uning birinchi 5 harfi — o'zagi) ta'rif ichida bormi? (S16: javob ta'rifda bo'lmaydi)"""
+    flat = "".join(word).replace("'", "")
+    c = re.sub(r"[^A-ZА-ЯЁЎҚҒҲ]", "", clue.upper().replace("'", ""))
+    return bool(flat) and (flat in c or (len(flat) >= 6 and flat[:5] in c))
+
+
+async def _ai_words(topic: str, language: str) -> list[tuple[Word, str]]:
+    try:
+        data = await ai.complete(_sys(language), f"Mavzu: {topic}", json_mode=True, temperature=0.8, max_tokens=2000)
+    except ai.AIError:
+        # bir martalik buzuq JSON — sovuqroq haroratda yana bir bor (provayder sovutilgan bo'lsa darhol tushadi)
+        data = await ai.complete(_sys(language), f"Mavzu: {topic}", json_mode=True, temperature=0.5, max_tokens=2000)
     out: list[tuple[str, str]] = []
     seen: set[str] = set()
     if isinstance(data, dict):
@@ -60,13 +88,13 @@ async def _ai_words(topic: str, language: str) -> list[tuple[str, str]]:
             continue
         w = _norm_word(it.get("word") or it.get("soz") or "")
         clue = (it.get("clue") or it.get("tarif") or it.get("savol") or "").strip()
-        if 3 <= len(w) <= 10 and clue and w not in seen:
+        if 3 <= len(w) <= 10 and clue and w not in seen and not _stem_in_clue(w, clue):
             seen.add(w)
-            out.append((w, clue))
+            out.append((w, clue[:200]))
     return out
 
 
-def _fits(grid: dict, word: str, r: int, c: int, horizontal: bool) -> int:
+def _fits(grid: dict, word: Word, r: int, c: int, horizontal: bool) -> int:
     """Joylash mumkinmi? -1 = yo'q, aks holda kesishishlar soni."""
     crosses = 0
     dr, dc = (0, 1) if horizontal else (1, 0)
@@ -93,7 +121,7 @@ def _fits(grid: dict, word: str, r: int, c: int, horizontal: bool) -> int:
     return crosses
 
 
-def _build(words: list[tuple[str, str]]) -> Puzzle:
+def _build(words: list[tuple[Word, str]]) -> Puzzle:
     words = sorted(words, key=lambda x: -len(x[0]))
     grid: dict[tuple[int, int], str] = {}
     placed: list[_Placed] = []
@@ -105,7 +133,7 @@ def _build(words: list[tuple[str, str]]) -> Puzzle:
 
     pending = words[1:]
     for _ in range(3):  # bir necha o'tish — ilk bor joylanmaganini keyin urinamiz
-        rest: list[tuple[str, str]] = []
+        rest: list[tuple[Word, str]] = []
         for word, clue in pending:
             best = None  # (crosses, r, c, horizontal)
             for i, ch in enumerate(word):
@@ -183,8 +211,10 @@ def _render(pz: Puzzle, topic: str, *, answers: bool) -> bytes:
         if (r, c) in nums:
             d.text((x0 + 4, y0 + 2), str(nums[(r, c)]), fill=(100, 116, 139), font=nfnt)
         if answers:
-            tw = d.textlength(ch, font=fnt)
-            d.text((x0 + (cell - tw) / 2, y0 + cell / 2 - 16), ch, fill=ink, font=fnt)
+            ch = ch.replace("'", "ʻ")      # O' → Oʻ (o'zbek lotin harfi, bitta katak)
+            f = fnt if len(ch) == 1 else gfx.font(24, bold=True)
+            tw = d.textlength(ch, font=f)
+            d.text((x0 + (cell - tw) / 2, y0 + cell / 2 - 16), ch, fill=ink, font=f)
 
     buf = io.BytesIO()
     img.save(buf, format="PNG")
@@ -195,9 +225,10 @@ def _clues_text(pz: Puzzle) -> str:
     across = sorted([p for p in pz.placed if p.horizontal], key=lambda p: p.number)
     down = sorted([p for p in pz.placed if not p.horizontal], key=lambda p: p.number)
     lines = ["<b>➡️ Gorizontal</b>"]
-    lines += [f"{p.number}. {p.clue}" for p in across] or ["—"]
+    # oxirida javob uzunligi «(6)» — katak soni (O' bitta katak)
+    lines += [f"{p.number}. {html.escape(p.clue, quote=False)} ({len(p.word)})" for p in across] or ["—"]
     lines += ["", "<b>⬇️ Vertikal</b>"]
-    lines += [f"{p.number}. {p.clue}" for p in down] or ["—"]
+    lines += [f"{p.number}. {html.escape(p.clue, quote=False)} ({len(p.word)})" for p in down] or ["—"]
     return "\n".join(lines)
 
 

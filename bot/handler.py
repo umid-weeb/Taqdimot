@@ -7,7 +7,7 @@ import os
 import re
 import time
 
-from bot import (admin, ai, artdirect, bundles, config, db as dbm, designs, docs, infografika, krosvord,
+from bot import (admin, ai, artdirect, bundles, config, db as dbm, designs, docs, infografika, krosvord, titul,
                  menu, partner, pptx_build, pricing, quiz, slides)
 from bot.tg import Telegram
 
@@ -63,6 +63,32 @@ async def _user_lang(chat_id: str) -> str:
             return (getattr(u, "language", "uz") or "uz") if u else "uz"
     except Exception:  # noqa: BLE001
         return "uz"
+
+
+async def _load_titul(chat_id: str) -> dict:
+    try:
+        async with dbm.Session() as db:
+            u = (await db.scalars(dbm.select(dbm.User).where(dbm.User.chat_id == chat_id))).first()
+            return titul.loads(getattr(u, "titul", "")) if u else {}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+async def _save_titul(db, chat_id: str, info: dict) -> None:
+    """`db` berilsa — shu sessiyada; aks holda o'z qisqa sessiyasi (generatsiyadan oldin)."""
+    async def _do(s):
+        u = (await s.scalars(dbm.select(dbm.User).where(dbm.User.chat_id == chat_id))).first()
+        if u is not None:
+            u.titul = titul.dumps(info)
+            await s.commit()
+    try:
+        if db is not None:
+            await _do(db)
+        else:
+            async with dbm.Session() as s:
+                await _do(s)
+    except Exception:  # noqa: BLE001 — saqlanmasa ham ish yoziladi
+        log.exception("titul saqlanmadi")
 
 
 async def _record(chat_id: str, kind: str, topic: str, res: dict) -> None:
@@ -228,9 +254,29 @@ async def _on_message(tg: Telegram, db, msg: dict) -> None:
 
     # vosita/hujjat mavzusi (krosvord, infografika, insho, referat, kurs ishi...)
     if chat_type == "private" and JOB.get(chat_id) and text and not text.startswith("/"):
-        key = JOB.pop(chat_id)["key"]
+        job = JOB.pop(chat_id)
+        if job.get("step") == "titul_edit":            # Sozlamalar → 🎓 Titul
+            info = titul.merge(await _load_titul(chat_id), text)
+            await _save_titul(db, chat_id, info)
+            await tg.send_message(chat_id, "✅ Titul ma'lumotlari saqlandi:\n" + titul.show(info))
+            return
         await db.commit()  # generatsiya uzoq — tranzaksiyani ushlab turmaymiz
-        await _run_job(tg, chat_id, key, text.strip())
+        if job.get("step") == "titul":                  # mavzudan keyin so'ralgan titul javobi
+            info = titul.parse(text)
+            await _save_titul(None, chat_id, info)
+            await _run_job(tg, chat_id, job["key"], job["topic"], info)
+            return
+        key, topic = job["key"], text.strip()
+        if docs.needs_titul(key):
+            info = await _load_titul(chat_id)
+            if not info:
+                JOB[chat_id] = {"key": key, "topic": topic, "step": "titul"}
+                await tg.send_message(chat_id, titul.PROMPT, reply_markup={"inline_keyboard": [
+                    [{"text": "⏭ O'tkazib yuborish (bo'sh chiziqlar)", "callback_data": "titul:skip"}]]})
+                return
+            await _run_job(tg, chat_id, key, topic, info)
+            return
+        await _run_job(tg, chat_id, key, topic)
         return
 
     # AI test mavzusi (admin «🤖 AI yaratadi» ni bosgan)
@@ -825,6 +871,29 @@ async def _on_callback(tg: Telegram, db, cq: dict) -> None:
             await tg.call("sendDocument", chat_id=chat_id, document=g.file_id, caption=cap, parse_mode="HTML")
         return
 
+    if data == "titul:skip":
+        job = JOB.get(chat_id) or {}
+        await tg.answer_callback(cq_id)
+        if job.get("step") != "titul":
+            return
+        JOB.pop(chat_id, None)
+        await db.commit()
+        await _run_job(tg, chat_id, job["key"], job["topic"], {})
+        return
+    if data == "set:titul":
+        await tg.answer_callback(cq_id)
+        info = await _load_titul(chat_id)
+        JOB[chat_id] = {"step": "titul_edit"}
+        await tg.send_message(chat_id, "🎓 <b>Hozirgi titul ma'lumotlari</b>\n" + titul.show(info) + "\n\n"
+                              + titul.PROMPT, reply_markup={"inline_keyboard": [
+                                  [{"text": "🗑 Tozalash", "callback_data": "set:titul:clear"}]]})
+        return
+    if data == "set:titul:clear":
+        JOB.pop(chat_id, None)
+        await _save_titul(db, chat_id, {})
+        await tg.answer_callback(cq_id, "🗑 Tozalandi")
+        return
+
     if data.startswith("set:lang:"):
         code = data.split(":")[2]
         if code in _LANGS:
@@ -874,6 +943,7 @@ async def _show_settings(tg: Telegram, db, chat_id: str) -> None:
            "Generatsiya tilini tanlang:")
     rows = [[{"text": ("✅ " if code == lang else "") + name, "callback_data": f"set:lang:{code}"}]
             for code, name in _LANGS.items()]
+    rows.append([{"text": "🎓 Titul ma'lumotlari", "callback_data": "set:titul"}])
     await tg.send_message(chat_id, txt, reply_markup={"inline_keyboard": rows})
 
 
@@ -938,7 +1008,7 @@ async def _on_action(tg: Telegram, db, chat_id: str, uid: str, key: str) -> None
     await tg.send_message(chat_id, f"<b>{menu.label_of(key)}</b> bo'limi tez orada ishga tushadi.")
 
 
-async def _run_job(tg: Telegram, chat_id: str, key: str, topic: str) -> None:
+async def _run_job(tg: Telegram, chat_id: str, key: str, topic: str, info: dict | None = None) -> None:
     """Krosvord / infografika / hujjat generatsiyasi — mavzu kelgach."""
     label = menu.label_of(key)
     # narx bo'lsa — generatsiyadan oldin atomik yechiladi; xato bo'lsa qaytariladi
@@ -968,9 +1038,19 @@ async def _run_job(tg: Telegram, chat_id: str, key: str, topic: str) -> None:
             await _record(chat_id, "📊 Infografika", topic, res)
             await done("✅ Infografika tayyor! 🎉")
         else:  # insho + barcha hujjat turlari
-            data, fname, caption = await docs.generate(key, topic, lang)
+            async def progress(step: str) -> None:
+                if msg_id:
+                    try:
+                        await tg.edit_message(chat_id, msg_id,
+                                              f"⏳ <b>{label}</b> tayyorlanmoqda…\n<i>{topic}</i>\n{step}")
+                    except Exception:  # noqa: BLE001 — holat xabari muhim emas
+                        pass
+            files = await docs.generate(key, topic, lang, info=info, progress=progress)
+            data, fname, caption = files[0]
             res = await tg.send_document(chat_id, data, fname, caption=caption)
             await _record(chat_id, label, topic, res)
+            for extra, ename, ecap in files[1:]:      # maqola: Acta NUUz .tex
+                await tg.send_document(chat_id, extra, ename, caption=ecap)
             await done(f"✅ {label} tayyor! 🎉")
         if not (res or {}).get("ok"):
             await _refund(chat_id, charged)   # fayl yetkazilmadi — kreditni qaytaramiz

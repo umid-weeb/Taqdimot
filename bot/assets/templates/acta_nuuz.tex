@@ -1,0 +1,442 @@
+\documentclass[11pt]{book}
+\usepackage{amsmath,latexsym,amsthm}
+\usepackage{mathrsfs} % Men qo`shdim
+\usepackage[russian]{babel}
+\usepackage[dvips]{graphicx}
+\usepackage{graphics}
+\usepackage{graphicx}
+\usepackage{epstopdf}
+\usepackage{tikz}
+\usepackage{subcaption}
+\usepackage{multirow}
+\usetikzlibrary{matrix}
+\usepackage{amssymb}
+\usepackage{color}
+\usepackage{textcomp}
+\usepackage{amsfonts}
+\usepackage{amssymb}
+\usepackage{longtable}
+\usepackage{fancyhdr}
+%\thispagestyle{empty}
+\parindent 10mm
+\parskip 2pt
+\textwidth=170mm \textheight=230mm \oddsidemargin=-10mm
+\evensidemargin -18mm \topmargin=-10mm \hoffset 10mm
+\tolerance=5000 \addtolength{\headheight}{0.5pt}
+\def\abd{\mathop{\leftharpoondown \!\!\!\!\! \rightharpoondown} }
+
+\makeatletter
+
+\pagestyle{fancy}
+\fancyhead{}
+\fancyfoot{}
+\fancyhead[L]{\textsc{\textbf{ \textcolor{blue}{Acta NUUz}}}}
+\fancyhead[C]{ \textsc{\textbf{\textcolor{blue}{Exact sciences}}} }
+\fancyhead[R]{\textbf{ \textcolor{blue}{\textsc{2/**, ***,} \pageref{firstpage}-\pageref{lastpage}}}}
+\renewcommand{\headrulewidth}{0.5pt}
+\renewcommand{\footrulewidth}{0pt}
+\renewcommand\headrule{\vskip-1 \headheight \hrulefill \vskip1pt \hrulefill}\setlength\headheight{24pt}
+%\rfoot{\thepage}
+
+\fancyfoot[RO]{\thepage} % Left Even (chet) - sleva vnizu
+\fancyfoot[LE]{\thepage} % Right Odd (nechet) - sprava vnizu
+
+
+%\renewcommand{\thefootnote}{\arabic{footnote}}
+
+\newcommand\blfootnote[1]{%
+  \begingroup
+  \renewcommand\thefootnote{*}\footnote{#1}%
+  \addtocounter{footnote}{-1}%
+  \endgroup
+}
+\begin{document}
+\sloppy
+
+\textcolor{red}{!!! PAY ATTENTION: PLEASE, DO NOT USE AUTOMATICAL NUMBERING FOR FORMULAS, DEFINITIONS, THEOREMS AND etc.!!!}
+
+\renewcommand{\thefootnote}{}
+\begin{center}
+\textsc{\textbf{Some solvable  compatible Lie  extensions of a nilpotent compatible Lie algebras}}\\
+\footnotetext{\textbf{Received:} dd.mm.yyyy, \textbf{Accepted:} dd.mm.yyyy}
+\medskip
+
+\textsc{\textbf{Gaybullaev Rustamjon Kakhramonovich*\footnote{*Corresponding autor}}}\\
+\textsc{National University of Uzbekistan named after M.Ulugbek, Tashkent, Uzbekistan}\\
+{r.gaybullaev@nuu.uz}\\
+\textsc{\textbf{Solijanova Gulkhayo Oybek kizi }}\\
+\textsc{National University of Uzbekistan named after M.Ulugbek, Tashkent, Uzbekistan}\\
+{gulhayo.solijonova@mail.ru}\\
+\end{center}
+
+
+\noindent\rule{\linewidth}{1.0 pt} % Upper bold line
+
+\begin{quote} % ????????? ?? ??????????
+\textsc{\textcolor{blue}{\textbf{Abstract.}}}
+ Throughout this paper we construct some  solvable compatible Lie algebras by including maximal nilpotent ideal $\mathcal N$ which its component Lie algebras are classical filiform Lie algebras $\mathcal L_n$ and  $\mathcal Q_n$. The aim of this paper is to adapt this construction method to compatible Lie algebras. However, several fundamental difficulties arise. For instance, in a compatible Lie algebra, the sum of two nilpotent ideals is not necessarily nilpotent, so the usual notion of a nilradical does not behave well.
+\\ [6pt]
+\textcolor{blue}{\textbf{MSC (2020): {17A30; 17B30; 17B40; 17B56.}}}
+\\ [6pt]
+\textit{\textcolor{blue}{\textbf{Key words:}}} compatible Lie  algebras,  derivations, nilpotency, solvability.
+\end{quote}
+
+
+\noindent\rule{\linewidth}{1.0 pt} % Lower bold line
+
+\vspace{0.3cm}
+
+\label{firstpage}
+
+
+\begin{center}
+\textbf{Introduction}
+\end{center}
+
+
+ Compatible algebraic structures arise when a vector space carries two product operations whose arbitrary linear combinations remain valid products of the same type. In recent years, such structures especially compatible Lie algebras have attracted considerable attention in mathematics and mathematical physics.
+
+ One of the central problems in the field is the classification of these algebras. A major step in this direction has been the classification of nilpotent compatible Lie algebras. This approach constructs nilpotent algebras as central extensions of smaller ones and has proved effective for obtaining complete classifications in low dimensions.
+
+ After understanding the nilpotent case, a natural continuation is the study of solvable compatible Lie algebras. In the classical theory of Lie algebras, solvable algebras are typically built by first determining their maximal nilpotent ideal the nilradical and then forming solvable extensions through non-nilpotent derivations. This strategy, often attributed to Mubarakzyanov, forms the basis for many classification results; see, for example, [1,2,6,9].
+
+
+We analyze the compatibility conditions for semidirect products and employ maximal tori of diagonal derivations to construct solvable extensions. Within this framework, we develop solvable compatible Lie algebras whose nilpotent ideal is a nilpotent compatible Lie algebra whose Lie components are classical filiform Lie algebras, such as $\mathcal L_n$, and $\mathcal Q_n$. In particular, we treat the compatible pairs $(\mathcal L_n, \mathcal Q_n)$ obtaining explicit one-dimensional solvable extensions by means of non-nilpotent derivations of $\mathcal L_n$ and proving the nonexistence of higher-dimensional ones.
+
+Throughout the paper, all vector spaces and algebras are considered over the complex numbers. We assume that the reader is familiar with the basic concepts of Lie theory.
+
+
+\begin{center}
+\textbf{Preliminaries}
+\end{center}
+
+In this section we define compatible Lie algebras and the basics about them. We let $\mathbb{K}$ be an arbitrary field of characteristic different from 2.
+
+\textbf{Proposition 1.} [4] \label{compatible}
+Let ${\mathfrak{g}}_1=(\mathfrak{g}, [-,-]_1)$ and ${\mathfrak{g}}_2=(\mathfrak{g}, [-,-]_2)$ be two Lie algebras over the same vector space $\mathfrak{g}$. Then the following conditions are equivalent:
+
+\
+
+$(i) \ (\mathfrak{g}, [-,-])$ is a Lie algebra, where $[x,y]=[x,y]_1+[x,y]_2$ for all $x, y \in \mathfrak{g}$;
+
+
+
+$(ii) \ (\mathfrak{g}, [-,-]_{\lambda_1, \lambda_2})$ is a Lie algebra for all $\lambda_1$, $\lambda_2 \in \mathbb{K}$, where $$[x,y]=\lambda_1 [x,y]_1+\lambda_2 [x,y]_2;$$
+
+
+
+$(iii)$ The following identity (named the mixed Jacobi identity) holds for all $x, y, z \in \mathfrak{g}$
+
+$$[[x,y]_1,z]_2+[[y,z]_1,x]_2+[[z,x]_1,y]_2+[[x,y]_2,z]_1+[[y,z]_2,x]_1+[[z,x]_2,y]_1=0.$$
+
+Let denote the second cocycle identity by $$Z(x,y,z)=[x,\varphi(y,z)]-[\varphi(x,y),z]+[\varphi(x,z),y]+\varphi(x,[y,z])-\varphi([x,y],z)+\varphi([x,z],y).$$
+
+Thus, we have the definition of compatible Lie algebras.
+
+
+\textbf{Definition 1.} [4]  A compatible Lie algebra is a triple $(\mathfrak{g}, [-,-]_1, [-,-]_2)$, where ${\mathfrak{g}}_1=(\mathfrak{g}, [-,-]_1)$ and ${\mathfrak{g}}_2=(\mathfrak{g}, [-,-]_2)$ are Lie algebras satisfying any of the three equivalent conditions in above Proposition.
+
+A subalgebra of a compatible Lie algebra $\mathfrak{g}$ is a vector subspace of $\mathfrak{g}$ which is closed for both products. An ideal $\mathfrak{i}$ of a compatible Lie algebra $\mathfrak{g}$ is a vector subspace such that $[\mathfrak{i}, \mathfrak{g}]_1$, $[\mathfrak{i}, \mathfrak{g}]_2 \subseteq \mathfrak{i}$.
+
+\textbf{Definition 2.} [4] Let $\mathfrak{s}$ and $\mathfrak{t}$ be two subspaces of a compatible Lie algebra $\mathfrak{g}$.  The commutator $[\mathfrak{s}, \mathfrak{t}]$ of $\mathfrak{s}$ and $\mathfrak{t}$ is
+$$[\mathfrak{s}, \mathfrak{t}]=[\mathfrak{s}, \mathfrak{t}]_1+ [\mathfrak{s}, \mathfrak{t}]_2=span_{\mathbb{K}} \{ [s, t]_1 ,  [s, t]_2  \ | \  s \in \mathfrak{s}, t\in \mathfrak{t}\}$$
+
+
+
+Remark that if $\mathfrak{i}$ and $\mathfrak{j}$ are ideals of $\mathfrak{g}$, then their commutator $[\mathfrak{i}, \mathfrak{j}]$ is a subalgebra and $[\mathfrak{g}, \mathfrak{i}]$ is an ideal.
+
+In general, the  {\em descending central sequence} or {\em lower central series} of a compatible Lie algebra $\mathfrak{g}$ is defined in the same way as for Lie algebras [4]:  $$\mathcal{C}^0(\mathfrak{g}): =\mathfrak{g}, \quad \mathcal{C}^{k+1}(\mathfrak{g}):=[\mathfrak{g},\mathcal{C}^k(\mathfrak{g})], \quad  \text{for all} \quad  k\geq 0.$$
+Consequently, if $\mathcal{C}^k(\mathfrak{g})=\{0\}$ for some $k$, then the compatible Lie algebra is called  {\em nilpotent}.  Then the smallest integer $k$ such that ${\cal C}^k(\mathfrak{g})=\{0\}$ is called the nilindex of the compatible Lie algebra $\mathfrak{g}$.
+
+Applying induction, one can prove that $\mathcal{C}^i(\mathfrak{g})$ is an ideal of $\mathfrak{g}$ and $[\mathcal{C}^i(\mathfrak{g}), \mathcal{C}^j(\mathfrak{g})]\subseteq \mathcal{C}^{i+j}(\mathfrak{g})$ for any $i, j \in \mathbb{N}.$
+
+Likewise, the {\em derived sequence} of $\mathfrak{g}$ can be defined  as follows.
+
+\textbf{Definition 3.}  Given a compatible Lie algebra $\mathfrak{g}$ we define the derived sequence as $$\mathcal{D}^0(\mathfrak{g}): =\mathfrak{g}, \ \ \mathcal{D}^{k+1}(\mathfrak{g}):=[\mathcal{D}^k(\mathfrak{g}),\mathcal{D}^k(\mathfrak{g})] \ \ \mbox{for all} \ \ k\geq 0$$ If this sequence is stabilized in zero, then the compatible algebra is said to be {\em solvable}.
+
+In this paper, we construct solvable compatible Lie extensions of a compatible Lie algebras with two component Lie algebras $\mathcal{L}_n$ and $\mathcal{Q}_{2m}$ (where $n=2m$) [3].
+
+\begin{enumerate}
+    \item Let \( \mathcal{L}_n \) be the \(n\)-dimensional Lie algebra defined by non-zero products
+    $$[e_1,e_i] = e_{i+1}, \ 2\leq i \leq n-1,$$
+    where $\{e_1, \dots, e_n\}$ is a basis of $\mathcal{L}_n$.
+
+    \item Let \(\mathcal{Q}_{2m} \) be the $2m$-dimensional  nilpotent Lie algebra defined in the basis $\{e_1, \dots, e_{2m}\}$ by
+   \[
+    \{e_1,e_i\} = e_{i+1}, \quad 2 \leq i \leq 2m-1, \quad
+    \{e_j,e_{2m+1-j}\} = (-1)^{j} e_{2m}, \quad 2 \leq j \leq m.
+    \]
+\end{enumerate}
+A straightforward verification confirms that the algebras $\mathcal{L}_n$ and $\mathcal{Q}_n$ satisfy the hypotheses of Proposition 1. Consequently, $\mathcal{L}_n$ and $\mathcal{Q}_n$ may be realised as the Lie algebra components of a compatible Lie algebra. We shall denote this compatible Lie algebra by $\mathcal{N}$.
+
+
+\begin{center}
+\textbf{Main part}
+\end{center}
+
+
+In this section we construct solvable extensions of a nilpotent compatible Lie algebra with components $\cal L_n$ and $\cal Q_n$, where $n$ is an even natural number.
+First of all we analyze derivations spaces of the algebras  $\mathcal{L}_n$ and $\mathcal{Q}_{n}$.
+
+\textbf{Proposition 2.} Let  $d_1\in End(\mathcal L_n)$ and $d_2\in End(\mathcal Q_n)$ be any derivations of the algebras $\mathcal L_{n}$ and $\mathcal Q_{n}$, respectively. Then the derivations admit the following explicit descriptions.
+
+$
+\left\{
+\begin{array}{ll}
+d_1(e_1)=\displaystyle\sum_{t=1}^n\alpha_{1,t}e_t,\\[2mm]
+d_1(e_i)=\big((i-2)\alpha_{1,1}+\alpha_{2,2}\big)e_i+\displaystyle\sum_{t=3}^{\,n-i+2}\alpha_{2,t}\,e_{t+i-2},\quad 2\le i\le n;\end{array}\right.$
+
+and
+
+$
+\left\{\begin{array}{llll}
+d_2(e_1)=\sum\limits_{t=1}^{2m}\beta_{1,t}e_t,\\[2mm]
+ d_2(e_2)=(\beta_{1,1}+\beta_{1,2})e_2+\sum\limits_{t=1}^{m-1}\beta_{2,2t+1}e_{2t+1}+\beta_{2,2m}e_{2m},\\[2mm]
+d_2(e_{2j})=((2j-1)\beta_{1,1}+\beta_{1,2})e_{2j}+\sum\limits_{t=1}^{m-j}\beta_{2,2t+1}e_{2t+2j-1}+\beta_{1,2m-2j+1}e_{2m},\\[2mm]
+d_2(e_{2j+1})=(2j\beta_{1,1}+\beta_{1,2})e_{2j+1}+\sum\limits_{t=1}^{m-j-1}\beta_{2,2t+1}e_{2t+2j}+(-\beta_{1,2m-2j+1}+\beta_{2,2m-2j+1})e_{2m},\\[2mm]
+d_2(e_{2m})=((2m-1)\beta_{1,1}+2\beta_{1,2})e_{2m},
+\end{array}
+\right.$
+
+ where $1\le j\le m-1$ and $n=2m$. In particular, these formulas completely characterize all derivations of $\mathcal L_{n}$ and $\mathcal Q_{n}$.
+
+
+\textbf{Proof.} Let take denotations as
+$$d_1(e_i)=\sum\limits_{t=1}^{n}\alpha_{i,t}e_t,\quad (\mbox{respectively,}\quad d_2(e_i)=\sum\limits_{t=1}^{n}\beta_{i,t}e_t)\quad 1\le i\le 2.$$
+By straightforward computations, we get the restrictions for the parameters $\alpha_{i,t}$ (respectively,$\beta_{i,t}$) given in the proposition.
+
+Next, we consider a nilpotent compatible Lie algebra with two component are $\mathcal L_n$ and $\mathcal Q_n$. Below we describe solvable extensions of $\mathcal{N}$ by means of non-nilpotent derivations of $\mathcal{L}_n$, $\mathcal{Q}_n$ and $ \mathcal{N}$.
+
+Let consider two-dimensional non-nilpotent solvable extensions of $\mathcal{L}_n$.
+
+\textbf{Theorem 1.} There is no $(n+2)$-dimensional solvable compatible Lie extension of $\mathcal{N}$ by means of non-nilpotent derivations of $\mathcal{L}_n$.
+
+\textbf{Proof.} Let $\mathcal{R}_1$ be a $(n+2)$-dimensional solvable Lie algebras with nilradical $\mathcal{L}_n$ and $\{e_1,\dots, e_n, x,y\}$ is a basis of $\mathcal{R}_1$. By using derivation properties we have the following products:
+$$\left\{\begin{array}{lllllll}
+[e_1,x]=\sum\limits_{t=1}^n\alpha_{1,t}e_t,\\[3mm]
+[e_i,x]=((i-2)\alpha_{1,1}+\alpha_{2,2})e_i+\sum\limits_{t=i+1}^{n}\alpha_{2,t-i+2}e_t,& 2\le i\le n,\\[3mm]
+[e_1,y]=\beta_{1,1}e_1+\sum\limits_{t=2}^n\beta_{1,t}e_t,\\[3mm]
+[e_i,y]=((i-2)\beta_{1,1}+\beta_{2,2})e_i+\sum\limits_{t=i+1}^{n}\beta_{2,t-i+2}e_t,& 2\le i\le n,\\[3mm]
+\end{array}\right.$$
+where  $\left|\begin{array}{cccc}
+\alpha_{1,1}&\alpha_{2,2}\\
+\beta_{1,1}&\beta_{2,2}
+\end{array}\right|\neq0.$
+
+Then by taking changing of basis we get
+$$x'=(\alpha_{1,1}\beta_{2,2}-\alpha_{2,2}\beta_{1,1})^{-1}\big(\beta_{2,2}x-
+\alpha_{2,2}y\big),\quad
+y'=(\alpha_{1,1}\beta_{2,2}-\alpha_{2,2}\beta_{1,1})^{-1}\Big(\alpha_{1,1}y-\beta_{1,1}x\Big),$$
+we can suppose:
+$$\left\{\begin{array}{lllll}
+[e_1,x]=e_1+\sum\limits_{t=2}^n\alpha_{1,t}e_t,&
+[e_i,x]=(i-2)e_i+\sum\limits_{t=i+1}^{n}\alpha_{2,t-i+2}e_t,\\[3mm]
+[e_1,y]=\sum\limits_{t=2}^n\beta_{1,t}e_t,&
+[e_i,y]=e_i+\sum\limits_{t=i+1}^{n}\beta_{2,t-i+2}e_t,
+\end{array}\right.$$
+where $2\le i\le n$.
+In addition, setting
+$$x'=x+\alpha_{2,3}e_1-\sum\limits_{t=2}^{n-1}\alpha_{1,t+1}e_{t},\quad y'=y+\beta_{2,3}e_1-\sum\limits_{t=2}^{n-1}\beta_{1,t+1}e_t,$$
+one can assume
+$$\begin{array}{llll}
+[e_1,x]=e_1+\alpha_{1,2}e_2, & [e_i,x]=(i-2)e_i+\sum\limits_{t=i+2}^{n}\alpha_{2,t-i+2}e_t, & 2\le i\le n,\\[3mm]
+[e_1,y]=\beta_{1,2}e_2, & [e_i,y]=e_i+\sum\limits_{t=i+2}^{n}\beta_{2,t-i+2}e_t, & 2\le i\le n. \\[3mm]
+\end{array}$$
+
+
+Set the following basis transformation:
+$$e_1'=e_1,\quad  e_i'=e_i+\sum\limits_{t=4}^{n-i+2}\mu_te_{t+i-2},\ \  2\le i\le n, \quad \mbox{with} \quad \mu_t=\frac{1}{2-t}\big(\alpha_{2,t}+\sum\limits_{p=4}^{t-2}\alpha_{2,p}\mu_{t-p+2}).$$
+
+Thus we obtain $[e_i,x]=(i-2)e_i, \ 2\le i\le n.$
+
+Note that under the above
+basis transformation the multiplications table of $\mathcal{Q}_n$ does not change.
+
+Applying the Jacobi identity for the obtained products, we obtain
+
+$$\mathcal{R}_1:\left\{\begin{array}{lllll}
+[e_1,x]=e_1+\alpha e_2,& [e_1,y]=-\alpha e_2,\\[3mm]
+[e_i,x]=(i-2)e_i,& [e_i,y]=e_i,& 2\le i\le n.\\[3mm]
+\end{array}\right.$$
+
+For $\varphi\in Hom(\mathcal{R}_1 \wedge \mathcal{R}_1, \cal N)$ such that $\{e_i,e_j\}=\varphi(e_i,e_j)$ and
+$\varphi(e_i,y)=d_2(e_i)$, we verify the $2$-cocycle property.
+$$\begin{array}{llll}
+Z(e_2,e_{n-1},y)&=&[e_2,\varphi(e_{n-1},y)]-[\varphi(e_2,e_{n-1}),y]+[\varphi(e_2,y),e_{n-1}]+\\[3mm]
+&+&\varphi(e_2,[e_{n-1},y])-\varphi([e_2,e_{n-1}],y)+\varphi([e_2,y],e_{n-1})
+%=\\[3mm]
+%&=&0-e_n+0+e_n+0+e_n
+=e_n\neq0.\end{array}$$
+
+This contradiction complete the proof of theorem.
+
+We present the description of one-dimensional solvable extensions of $\mathcal{N}$ by means of non-nilpotent derivations of $\mathcal{L}_n$.
+
+\textbf{Theorem 2.} Let $\cal R$ be a one-dimensional solvable extension of $\cal N$ by means of non-nilpotent derivations of $\mathcal{L}_n$. Then it admits a basis $\{e_1, \dots, e_n, x\}$ such that its table of multiplications in the basis has the following form:
+
+$$\left\{\begin{array}{llllll}
+
+[e_1,x]&=&\alpha_{1,1}e_1+\alpha_{1,2}e_2,\\[3mm]
+[e_i,x]&=&((i-2)\alpha_{1,1}+\alpha_{2,2})e_i+\sum\limits_{t=i+1}^{n}\alpha_{2,t-i+2}e_t,\\[3mm]
+\{e_1,x\}&=&\beta_{1,1}e_1-\alpha_{1,2}e_2+ \sum\limits_{t=3}^{2m}\beta_{1,t}e_t,\\[2mm]
+ \{e_2,x\}&=&(\beta_{1,1}-\alpha_{1,2})e_2+\beta_{2,2m}e_{2m},\\[2mm]
+
+\{e_{2j},x\}&=&((2j-1)\beta_{1,1}-\alpha_{1,2})e_{2j}+\beta_{1,2m-2j+1}e_{2m},\\[2mm]
+
+\{e_{2j+1},x\}&=&(2j\beta_{1,1}-\alpha_{1,2})e_{2j+1}-\beta_{1,2m-2j+1}e_{2m},\\[2mm]
+
+\{e_{2m},x\}&=&((2m-1)\beta_{1,1}-2\alpha_{1,2})e_{2m},
+\end{array}\right.$$
+where $ 2\le i\le n,\quad  2\le j\le m-1.$
+
+
+
+\textbf{Proof.}  By using derivations properties we obtain the solvable extension of $\mathcal L_{n}$
+
+$$\left\{\begin{array}{lllll}
+[e_1,x]=\alpha_{1,1}e_1+\sum\limits_{t=2}^n\alpha_{1,t}e_t,\\[3mm]
+[e_i,x]=((i-2)\alpha_{1,1}+\alpha_{2,2})e_i+\sum\limits_{t=i+1}^{n}\alpha_{2,t-i+2}e_t,& 2\le i\le n.\\[3mm]
+\end{array}\right.$$
+
+Setting $x'=x+\alpha_{2,3}e_1-\sum\limits_{i=3}^{n}\alpha_{1,t}e_{t-1},$
+we get $[e_1,x]=\alpha_{1,1}e_1+\alpha_{1,2}e_2$.
+
+Applying the description of $Der(\mathcal{Q}_n)$ we derive the products
+$$
+\left\{\begin{array}{llll}
+\{e_1,x\}=\sum\limits_{t=1}^{2m}\beta_{1,t}e_t,\\[2mm]
+ \{e_2,x\}=(\beta_{1,1}+\beta_{1,2})e_2+\sum\limits_{t=1}^{m-1}\beta_{2,2t+1}e_{2t+1}+\beta_{2,2m}e_{2m},\\[2mm]
+
+\{e_{2j},x\}=((2j-1)\beta_{1,1}+\beta_{1,2})e_{2j}+\sum\limits_{t=1}^{m-j}\beta_{2,2t+1}e_{2t+2j-1}+\beta_{1,2m-2j+1}e_{2m},\\[2mm]
+
+\{e_{2j+1},x\}=(2j\beta_{1,1}+\beta_{1,2})e_{2j+1}+\sum\limits_{t=1}^{m-j-1}\beta_{2,2t+1}e_{2t+2j}+(-\beta_{1,2m-2j+1}+\beta_{2,2m-2j+1})e_{2m},\\[2mm]
+
+\{e_{2m},x\}=((2m-1)\beta_{1,1}+2\beta_{1,2})e_{2m},
+\end{array}
+\right.$$
+ where $1\le j\le m-1,\ n=2m.$
+
+Using the condition (i) in Proposition 1  we obtain the products $[[-,-]]=[-,-]+\{-,-\}$.
+
+\begin{center}
+    \begin{tabular}{llllll}
+        {Jacobi identity} & & \quad &\quad  Constraints\\
+        \hline \hline
+\\
+        $L(e_1,e_{2j-1},x)=0,$ &\quad &\quad $\Rightarrow $\quad\quad & $\alpha_{1,2}=-\beta_{1,2},$ \\[3mm]
+
+        $L(e_1,e_{2j},x)=0,$ &\quad  &\quad$\Rightarrow $\quad\quad & $\beta_{2,2m-2j+1}=0,\quad 1\le j\le m-1,$\\[3mm]
+
+        %$L(e_1,e_2,x)=0,$ &\quad &\quad $\Rightarrow $\quad\quad & $\beta_{1,t}=0,\quad 3\le t\le n-2,$\\[3mm]
+
+       \end{tabular}
+\end{center}
+
+Therefore, we obtain
+the multiplications table of the algebra $\mathcal{R}$.
+
+
+Due to the result [5], $\mathcal{L}_n$ admits solvable compatible Lie extensions of dimension less than two. Consequently, we conclude that $\mathcal{N}$ possesses only one-dimensional solvable compatible Lie extensions via non-nilpotent derivations of $\mathcal{L}_n$.
+
+Let now consider the solvable extensions of $\mathcal{N}$ by means of non-nilpotent derivations from $Der(\mathcal{L}_n)\cap Der(\mathcal{Q}_n)$.
+
+
+\textbf{Theorem 3.} Let $\mathcal{R}=\mathcal{N}\oplus Span\{x\}$ be a one-dimensional solvable extension of $\mathcal{N}$ by means of non-nilpotent derivations of $Der(\mathcal{L}_n)\cap Der(\mathcal{Q}_n)$. Then $\cal R$ admits one of the following two multiplications tables:
+$$
+\left\{\begin{array}{llll}
+[e_1,x]=e_1,\quad
+[e_i,x]=(i-1)e_i,\quad 2\le i\le 2m,\\[2mm]
+\{e_1,x\}=\beta_{1,1}e_1+\sum\limits_{t=3}^{2m}\beta_{1,t}e_t,\\[2mm]
+\{e_2,x\}=\beta_{1,1}e_2+\sum\limits_{t=1}^{m-1}\beta_{2,2t+1}e_{2t+1}+\beta_{2,2m}e_{2m},\\[2mm]
+
+\{e_{2j},x\}=(2j-1)\beta_{1,1}e_{2j}+\sum\limits_{t=1}^{m-j}\beta_{2,2t+1}e_{2t+2j-1}+\beta_{1,2m-2j+1}e_{2m},\\[2mm]
+\{e_{2j+1},x\}=2j\beta_{1,1}e_{2j+1}+\sum\limits_{t=1}^{m-j-1}\beta_{2,2t+1}e_{2t+2j}+(-\beta_{1,2m-2j+1}+\beta_{2,2m-2j+1})e_{2m},\\[2mm]
+\end{array}
+\right.$$
+and
+$$
+\left\{\begin{array}{llll}
+[e_1,x]=\alpha_{1,1}e_1+\sum\limits_{t=3}^{2m}\alpha_{1,t}e_t,\\[2mm]
+[e_2,x]=\alpha_{1,1}e_2+\sum\limits_{t=1}^{m-1}\alpha_{2,2t+1}e_{2t+1}+\alpha_{2,2m}e_{2m},\\[2mm]
+[e_{2j},x]=(2j-1)\alpha_{1,1}e_{2j}+\sum\limits_{t=1}^{m-j}\alpha_{2,2t+1}e_{2t+2j-1}+\alpha_{1,2m-2j+1}e_{2m},\\[2mm]
+[e_{2j+1},x]=2j\alpha_{1,1}e_{2j+1}+\sum\limits_{t=1}^{m-j-1}\alpha_{2,2t+1}e_{2t+2j}+(-\alpha_{1,2m-2j+1}+\alpha_{2,2m-2j+1})e_{2m},\\[2mm]
+\{e_1,x\}=e_1,\quad
+\{e_i,x\}=(i-1)e_i,\quad  2\le i\le 2m,\end{array}
+\right.$$
+where $1\le j\le m-1,\ n=2m.$
+
+
+\textbf{Proof.} Applying derivations of $\mathcal{L}_n$ and $\mathcal{Q}_n$, we have the products in $\mathcal{R}$:
+$$
+\left\{\begin{array}{llll}
+[e_1,x]=\alpha_{1,1}e_1+\sum\limits_{t=3}^{2m}\alpha_{1,t}e_t,\\[2mm]
+[e_2,x]=\alpha_{1,1}e_2+\sum\limits_{t=1}^{m-1}\alpha_{2,2t+1}e_{2t+1}+\alpha_{2,2m}e_{2m},\\[2mm]
+[e_{2j},x]=(2j-1)\alpha_{1,1}e_{2j}+\sum\limits_{t=1}^{m-j}\alpha_{2,2t+1}e_{2t+2j-1}+\alpha_{1,2m-2j+1}e_{2m},\\[2mm]
+[e_{2j+1},x]=2j\alpha_{1,1}e_{2j+1}+\sum\limits_{t=1}^{m-j-1}\alpha_{2,2t+1}e_{2t+2j}+(-\alpha_{1,2m-2j+1}+\alpha_{2,2m-2j+1})e_{2m},\\[2mm]
+\end{array}
+\right.$$
+and
+$$
+\left\{\begin{array}{llll}
+\{e_1,x\}=\beta_{1,1}e_1+\sum\limits_{t=3}^{2m}\beta_{1,t}e_t,\\[2mm]
+\{e_2,x\}=\beta_{1,1}e_2+\sum\limits_{t=1}^{m-1}\beta_{2,2t+1}e_{2t+1}+\beta_{2,2m}e_{2m},\\[2mm]
+
+\{e_{2j},x\}=(2j-1)\beta_{1,1}e_{2j}+\sum\limits_{t=1}^{m-j}\beta_{2,2t+1}e_{2t+2j-1}+\beta_{1,2m-2j+1}e_{2m},\\[2mm]
+\{e_{2j+1},x\}=2j\beta_{1,1}e_{2j+1}+\sum\limits_{t=1}^{m-j-1}\beta_{2,2t+1}e_{2t+2j}+(-\beta_{1,2m-2j+1}+\beta_{2,2m-2j+1})e_{2m},\\[2mm]
+\end{array}
+\right.$$
+where $1\le j\le m-1,\ n=2m.$
+
+The solvability of extension  $\cal R$ leads that  $(\alpha_{1,1},\beta_{1,1})\neq(0,0)$.
+
+Let $\alpha_{1,1}\neq0$, then by setting
+$$x'=\frac{1}{\alpha_{1,1}}(x-\sum\limits_{t=3}^{2m}\alpha_{1,t}e_{t-1}),$$
+we can assume $[e_1,x]=e_1.$
+Then, setting
+$$e_1'=e_1,\quad e_i'=e_i+\sum\limits_{t=3}^{2m-i+2}A_te_{t+i-2},\quad 2\le i\le n,$$ with
+$$A_3=-\alpha_{2,3},\quad \quad A_{2j+1}=-\frac{1}{2j-1}(\alpha_{2,2j+1}+\sum\limits_{t=2}^{j}A_{2,t}\alpha_{2,2j-2t+3}),$$ $$A_{2j}=-\frac{1}{2j-2}\sum\limits_{t=1}^{j-1}A_{2t+1}\alpha_{2,2j-2t+1},\quad  A_{2m}=-\frac{1}{2m-2}(\alpha_{2,2m}+\sum\limits_{t=1}^{m-1}A_{2t+1}\alpha_{2,2m-2t+1}),$$ where $2\le j\le m-1,$ we obtain
+$$[e_i,x]=(i-1)e_i,\quad 2\le i\le n.$$
+
+Note that the basis transformation leaves the multiplication tables of $\mathcal{Q}_n$  unchanged.
+Similarly, when $\beta_{1,1}\neq 0$, we get $$\{e_1,x\}=e_1,\quad \{e_i,x\}=(i-1)e_i,\quad 2\le i\le n.$$
+
+
+
+
+\begin{center}\textbf{REFERENCES}\end{center}
+\begin{enumerate}
+
+\item  Ancochea Berm\'{u}dez, J. M.; Campoamor-Stursberg, R.; Garc\'{i}a Vergnolle, L. Indecomposable Lie algebras with nontrivial Levi decomposition cannot have filiform radical. {\em Int. Math. Forum} {\bf 1} (2006), 309--316.
+
+\item  Ancochea Berm\'udez, J. M.; Campoamor-Stursberg, R.; Garc\'{i}a Vergnolle, L. Classification of Lie algebras with naturally graded quasi-filiform nilradicals. {\em J. Geom. Phys.} {\bf 61} (2011), no. 11, 2168--2186.
+
+
+\item  Goze, M.; Khakimdjanov, Yu. {\em Nilpotent Lie algebras}. {\it Mathematics and Its Applications}, 361. Kluwer Academic Publishers, Dordrecht, 1996. xvi+336 pp. ISBN 0-7923-3932-0.
+
+\item  Ladra, M.; Leite da Cunha, B.; Lopes, S. A. A classification of nilpotent compatible Lie algebras. {\em Rend. Circ. Mat. Palermo (2)} {\bf 74} (2025), 70.
+
+\item  Mubarakzyanov, G. M. The classification of real structures of Lie algebra of order five. {\em Izv. VUZ. Mat.} {\bf 3} (1963), 99--106.
+
+\item  Ndogmo, J. C.; Winternitz, P. Solvable Lie algebras with abelian nilradicals. {\em J. Phys. A} {\bf 27} (1994), 405--423.
+
+\item  Omirov, B. A.; Solijanova, G. O. On the uniqueness of maximal solvable extensions of nilpotent Lie superalgebras. {\em arXiv} 2402.03012, 21 pp.
+
+\item  $\check{\rm S}$nobl, L.; Kar\'asek, D. Classification of solvable Lie algebras with a given nilradical by means of solvable extensions of its subalgebras. {\em Linear Algebra Appl.} {\bf 432} (2010), no. 7, 1836--1850.
+
+\item Tremblay, S.; Winternitz, P. Solvable Lie algebras with triangular nilradicals. {\em J. Phys. A} {\bf 31} (1998), 789--806.
+
+\end{enumerate}
+
+
+
+
+\textcolor{blue}{Cite this article}
+
+Gaybullaev~R.Kh., Solijanova~G.O.~ {\textit{Some solvable  compatible Lie  extensions of a nilpotent compatible Lie algebras}},  \textbf{Acta~NUUz},~ 2026, 2/**, pp. \pageref{firstpage}-\pageref{lastpage}.
+
+
+
+\label{lastpage}
+
+
+\end{document} 

@@ -233,11 +233,12 @@ def extract_json(text: str):
     start = min((i for i in (s.find("{"), s.find("[")) if i >= 0), default=-1)
     if start > 0:
         s = s[start:]
-    for end_ch in ("}", "]"):
-        idx = s.rfind(end_ch)
-        if idx >= 0:
-            s = s[: idx + 1]
-            break
+    # yopuvchi belgi ochuvchiga mos: massiv javobda oxirgi «}» gacha kesilsa «]» yo'qolib,
+    # JSON buzilardi (krosvord va test savollari massiv qaytaradi)
+    end_ch = "]" if s.startswith("[") else "}"
+    idx = s.rfind(end_ch)
+    if idx >= 0:
+        s = s[: idx + 1]
     try:
         return json.loads(s)
     except json.JSONDecodeError:

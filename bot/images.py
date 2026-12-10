@@ -25,7 +25,8 @@ log = logging.getLogger("buyurtma.images")
 WIKIMEDIA_API = "https://commons.wikimedia.org/w/api.php"
 WIKIPEDIA_EN_API = "https://en.wikipedia.org/w/api.php"
 WIKIPEDIA_UZ_API = "https://uz.wikipedia.org/w/api.php"
-USER_AGENT = "BuyurtmaBot/1.0 (academic presentations)"
+# Wikimedia robot siyosati: UA da aloqa manzili bo'lmasa 403 (https://w.wiki/4wJS)
+USER_AGENT = "BuyurtmaBot/1.0 (https://github.com/umid-weeb/Taqdimot; academic presentations)"
 MIN_IMAGE_WIDTH = 500
 MAX_IMAGE_BYTES = 12 * 1024 * 1024
 
