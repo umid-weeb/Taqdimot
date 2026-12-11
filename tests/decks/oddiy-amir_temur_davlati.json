@@ -1,0 +1,236 @@
+{
+ "title": "Amir Temur Davlati: Buyuk Saltanat va Madaniy Uyg'onish",
+ "slides": [
+  {
+   "layout": "title",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Amir Temur Davlati: Buyuk Saltanat"
+    },
+    {
+     "type": "text",
+     "role": "subtitle",
+     "text": "Markazlashgan qudratli saltanat, adolatli boshqaruv va madaniy yuksalish davri"
+    },
+    {
+     "type": "text",
+     "role": "agenda",
+     "text": "Hokimiyatga Kelish va Davlatning Barpo Etilishi\nDavlat Boshqaruvi va Temur Tuzuklari\nHarbiy San'at va Qo'shin Tuzilishi"
+    }
+   ]
+  },
+  {
+   "layout": "timeline",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Hokimiyatga Kelish va Davlatning Barpo Etilishi"
+    },
+    {
+     "type": "event",
+     "date": "1360-yillar",
+     "title": "Movarounnahrdagi Tarqoqlik",
+     "desc": "O'zaro ichki ziddiyatlar va mo'g'ul bosqinlariga qarshi istiqlol kurashining boshlanishi"
+    },
+    {
+     "type": "event",
+     "date": "1370-yil",
+     "title": "Yagona Hukmdorlik",
+     "desc": "Balx qurultoyida Amir Temurning butun Movarounnahr oliy hukmdori deb e'lon qilinishi"
+    },
+    {
+     "type": "event",
+     "date": "1370-yildan",
+     "title": "Samarqand — Saltanat Markazi",
+     "desc": "Samarqandning poytaxt etib belgilanishi, mustahkam qal'alar va me'moriy obidalar qurilishi"
+    }
+   ]
+  },
+  {
+   "layout": "image_showcase",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Davlat Boshqaruvi va Temur Tuzuklari"
+    },
+    {
+     "type": "card",
+     "card_title": "Qonun Ustuvorligi",
+     "card_body": "«Kuch — adolatdadir» shiori ostida huquqiy me'yorlar va davlat intizomining qat'iy o'rnatilishi."
+    },
+    {
+     "type": "card",
+     "card_title": "Boshqaruv Tizimi",
+     "card_body": "Devonbegi, vazirliklar va mahalliy ma'muriyatning o'zaro muvofiqlashtirilgan vertikal boshqaruvi."
+    },
+    {
+     "type": "card",
+     "card_title": "Ijtimoiy Himoya",
+     "card_body": "Turli ijtimoiy qatlamlarning huquqlari himoyasi hamda fuqarolar osoyishtaligi kafolati."
+    }
+   ]
+  },
+  {
+   "layout": "two_column",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Harbiy San'at va Qo'shin Tuzilishi"
+    },
+    {
+     "type": "card",
+     "card_title": "O'nlik Tizimi va Intizom",
+     "card_body": "Qo'shin o'nlik, yuzlik, minglik va tumanlarga bo'linib, qat'iy iyerarxiya va shaxsiy mas'uliyatga tayangan.",
+     "column": "left"
+    },
+    {
+     "type": "card",
+     "card_title": "Maxsus Bo'linmalar",
+     "card_body": "Mukammal razvedka xizmati, muhandislik-istehkom guruhlari va naft otuvchi maxsus qismlar faoliyati.",
+     "column": "left"
+    },
+    {
+     "type": "card",
+     "card_title": "Jangovar Tartib (Yetti Qol)",
+     "card_body": "Qo'shinning markaz, qanotlar, ilg'or va zaxiradan iborat 7 qismli moslashuvchan taktik joylashuvi.",
+     "column": "right"
+    },
+    {
+     "type": "card",
+     "card_title": "Strategik Tashabbus",
+     "card_body": "Jang maydonida kutilmagan manevrlar va dushman ruhiyatini sindirishga qaratilgan amaliyotlar.",
+     "column": "right"
+    }
+   ]
+  },
+  {
+   "layout": "flowchart",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Asosiy Harbiy Yurishlar va Geografik Qamrov"
+    },
+    {
+     "type": "step",
+     "step_num": 1,
+     "step_title": "Markaziy Osiyo",
+     "step_desc": "Movarounnahr va Xorazm hududlarining yagona davlatga birlashtirilishi"
+    },
+    {
+     "type": "step",
+     "step_num": 2,
+     "step_title": "Oltin O'rda Zafari",
+     "step_desc": "To'xtamysh ustidan qozonilgan g'alaba va shimoliy xavfning bartaraf etilishi"
+    },
+    {
+     "type": "step",
+     "step_num": 3,
+     "step_title": "Sharqiy Yurishlar",
+     "step_desc": "Eron, Kavkazorti va Hindiston zafarlari orqali saltanat sarhadlarining kengayishi"
+    },
+    {
+     "type": "step",
+     "step_num": 4,
+     "step_title": "Anqara Jangi (1402)",
+     "step_desc": "Usmonli qo'shini ustidan qozonilgan tarixiy g'alaba va xalqaro nufuzning cho'qqisi"
+    }
+   ]
+  },
+  {
+   "layout": "closing",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Iqtisodiy Siyosat va Buyuk Ipak Yo'li"
+    },
+    {
+     "type": "text",
+     "role": "body",
+     "text": "Savdo karvonlari xavfsizligining to'liq ta'minlanishi, yagona pul tizimi hamda bunyodkorlik ishlari Sharq va G'arbni bog'lagan Buyuk Ipak yo'lining gullab-yashnashiga mustahkam asos bo'ldi."
+    }
+   ]
+  },
+  {
+   "layout": "image_showcase",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Me'morchilik va Shaharsozlik Qudrati"
+    },
+    {
+     "type": "card",
+     "card_title": "Samarqand — Sayqali Ro'yi Zamin",
+     "card_body": "Saltanat poytaxti dunyoning eng go'zal va obod shahriga aylantirilib, me'morlikning yetuk durdonasi darajasiga ko'tarildi."
+    },
+    {
+     "type": "card",
+     "card_title": "Muazzam Ansambllar",
+     "card_body": "Bibi Xonim masjidi, Go'ri Amir va Shohi Zinda kabi betakror obidalar sharq uyg'onishining oliy cho'qqisini namoyon etdi."
+    },
+    {
+     "type": "card",
+     "card_title": "Oqsaroy Qasri",
+     "card_body": "Shahrisabzdagi muhtasham saroy g'oyat murakkab muhandislik yechimlari va salobati bilan saltanat qudratini aks ettirgan."
+    }
+   ]
+  },
+  {
+   "layout": "quote",
+   "elements": [
+    {
+     "type": "quote",
+     "text": "Kuch — adolatdadir. Davlat barqarorligi va qudrati faqatgina qat'iy adolatli boshqaruvga tayangandagina mustahkam bo'ladi.",
+     "author": "Sohibqiron Amir Temur"
+    }
+   ]
+  },
+  {
+   "layout": "stat_grid",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Renessans Poydevori va Madaniy Meros"
+    },
+    {
+     "type": "stat",
+     "stat_val": "35 yil",
+     "stat_lbl": "Yagona markazlashgan qudratli saltanat boshqaruvi"
+    },
+    {
+     "type": "stat",
+     "stat_val": "Yevropa - Osiyo",
+     "stat_lbl": "Fransiya, Angliya va Xitoygacha bog'langan diplomatik aloqalar"
+    },
+    {
+     "type": "stat",
+     "stat_val": "XV asr",
+     "stat_lbl": "Ulug'bek akademiyasi va Navoiy ijodi gullagan Sharq Renessansi"
+    }
+   ]
+  },
+  {
+   "layout": "closing",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Temur Davlatining Jahon Tarixidagi O'rni"
+    },
+    {
+     "type": "text",
+     "role": "body",
+     "text": "Sohibqiron Amir Temur barpo etgan saltanat Buyuk Ipak yo'lida xavfsizlik va savdoni qayta tikladi, Yevroosiyo geosiyosatini o'zgartirdi hamda jahon sivilizatsiyasiga daxldor bo'lgan betakror madaniy va ma'naviy meros qoldirdi."
+    }
+   ]
+  }
+ ]
+}

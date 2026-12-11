@@ -1,0 +1,212 @@
+{
+ "title": "Samarqand Me'morchiligi: Moviy Gumbazlar Mo''jizasi",
+ "slides": [
+  {
+   "layout": "title",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Samarqand Me'morchiligi: Moviy Gumbazlar Mo''jizasi"
+    },
+    {
+     "type": "text",
+     "role": "subtitle",
+     "text": "Sharq sivilizatsiyasining gavhari va Temuriylar davri monumental me'moriy merosi"
+    },
+    {
+     "type": "text",
+     "role": "agenda",
+     "text": "Tarixiy Rivojlanish Bosqichlari\nRegiston Majmuasi: Shaharning Me'moriy Yuragi\nGo'ri Amir Maqbarasi: Temuriylar Daxmasi"
+    }
+   ]
+  },
+  {
+   "layout": "timeline",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Tarixiy Rivojlanish Bosqichlari"
+    },
+    {
+     "type": "event",
+     "date": "Ilk O'rta Asrlar",
+     "title": "Afrosiyob Davri",
+     "desc": "Devoriy naqshlar va qadimiy xom g'isht me'morchiligi an'analari"
+    },
+    {
+     "type": "event",
+     "date": "XIV–XV Asrlar",
+     "title": "Temuriylar Renessansi",
+     "desc": "Monumental inshootlar, qo'sh gumbazlar va sirli koshinlar taraqqiyoti"
+    },
+    {
+     "type": "event",
+     "date": "XVII Asr",
+     "title": "Ashtarxoniylar Davri",
+     "desc": "Registon maydoni ansamblining mukammallashuvi va yaxlit shakli"
+    },
+    {
+     "type": "event",
+     "date": "Hozirgi Davr",
+     "title": "Xalqaro Muhofaza",
+     "desc": "YuNESKO Umumjahon merosi ro'yxatidagi restavratsiya va saqlov"
+    },
+    {
+     "type": "image",
+     "role": "inline",
+     "url": "https://upload.wikimedia.org/wikipedia/commons/a/a7/Antiquities_of_Samarkand._Kurgan_in_the_Vicinity_of_Samarkand._Ruins_of_the_Citadel_of_Afrasiab_WDL3710.png",
+     "caption": "Antiquities of Samarkand. Kurgan in the Vicinity of Samarkand. Ruins of the Citadel of Afrasiab WDL3710",
+     "attribution": "Bogaevskii, Nikolai V., 1843-1912 / Wikimedia Commons",
+     "license": "Public domain"
+    }
+   ]
+  },
+  {
+   "layout": "image_showcase",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Registon Majmuasi: Shaharning Me'moriy Yuragi"
+    },
+    {
+     "type": "card",
+     "card_title": "Uch Buyuk Madrasa",
+     "card_body": "Ulug'bek, Sherdor va Tillakori madrasalarining mukammal fazoviy uyg'unligi."
+    },
+    {
+     "type": "card",
+     "card_title": "Koshinkorlik San'ati",
+     "card_body": "Geometrik girihlar, nafis sirlangan g'ishtlar va xattotlik bezaklari uyg'unligi."
+    },
+    {
+     "type": "card",
+     "card_title": "Muhandislik Yechimi",
+     "card_body": "Zilzilabardosh chuqur poydevorlar, osmono'par peshtoqlar va mahobatli gumbazlar."
+    }
+   ]
+  },
+  {
+   "layout": "image_showcase",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Go'ri Amir Maqbarasi: Temuriylar Daxmasi"
+    },
+    {
+     "type": "card",
+     "card_title": "Moviy Qovurg'ali Gumbaz",
+     "card_body": "Baland barabandagi 64 qirrali feruza gumbaz shahar siluetining asosiy ramzidir."
+    },
+    {
+     "type": "card",
+     "card_title": "Ichki Bezak Hashami",
+     "card_body": "To'q yashil nefrit, marmar panjaralar, koshinli mozaika va zarhal qoplamalar."
+    },
+    {
+     "type": "card",
+     "card_title": "Yer Osti Daxmasi",
+     "card_body": "Asl qabrlarni o'z ichiga olgan sokin daxma va mukammal akustik muvozanat."
+    }
+   ]
+  },
+  {
+   "layout": "image_showcase",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Shohi Zinda: Koshinlar va Naqshlar Xazinasi"
+    },
+    {
+     "type": "card",
+     "card_title": "Asrlar Xronologiyasi",
+     "card_body": "XI–XIX asrlarni qamrab olgan ansambl o'rta asr me'moriy evolyutsiyasini namoyon etadi."
+    },
+    {
+     "type": "card",
+     "card_title": "Bezak Texnikasi",
+     "card_body": "Mayolika, o'yma sirlangan terrakota va lajuvard koshinlar qo'llanishining cho'qqisi."
+    },
+    {
+     "type": "card",
+     "card_title": "Ziyorat Yo'lagi",
+     "card_body": "Tepalik bo'ylab pog'onali tartibda joylashgan maqbaralarning betakror ansambli."
+    }
+   ]
+  },
+  {
+   "layout": "image_showcase",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Bibixonim Masjidi: O'rta Asr Muhandislik Cho'qqisi"
+    },
+    {
+     "type": "card",
+     "card_title": "Mahobatli Miqyos",
+     "card_body": "O'z davrida butun Islom olamidagi eng yirik va dabdabali jome masjidi sifatida qad rostlagan."
+    },
+    {
+     "type": "card",
+     "card_title": "Seysmik Sinovlar",
+     "card_body": "Ulkan peshtoq va baland gumbaz masshtabi o'sha davr muhandislik imkoniyatlari chegarasida qurilgan."
+    },
+    {
+     "type": "card",
+     "card_title": "Tosh Yo'nish San'ati",
+     "card_body": "O'yma marmar ustunlar, xattotlik frizlari va hovli markazidagi ulkan tosh lavh."
+    },
+    {
+     "type": "image",
+     "role": "inline",
+     "url": "https://upload.wikimedia.org/wikipedia/commons/d/de/Antiquities_of_Samarkand._Madrasah_of_Bibi_Khanym._Congregational_Mosque_%28Friday_Mosque%29._View_of_the_Main_Facade_WDL3762.png",
+     "caption": "Antiquities of Samarkand. Madrasah of Bibi Khanym. Congregational Mosque (Friday Mosque). View of the Main Facade WDL3762",
+     "attribution": "Bogaevskii, Nikolai V., 1843-1912 / Wikimedia Commons",
+     "license": "Public domain"
+    }
+   ]
+  },
+  {
+   "layout": "two_column",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Konstruktiv Yechimlar va Bezak San'ati"
+    },
+    {
+     "type": "card",
+     "card_title": "Muqarnas va Muhandislik",
+     "card_body": "Yassi devorlardan ulkan gumbazlarga o'tishni ta'minlagan pog'onali stalaktit konstruksiyalari va mustahkam poydevor yechimlari.",
+     "column": "left"
+    },
+    {
+     "type": "card",
+     "card_title": "Girih va Rang Falsafasi",
+     "card_body": "Murakkab geometrik hisob-kitoblarga asoslangan islimiy naqshlar hamda osmon va mangulik ramzi bo'lgan moviy va zarrin koshinlar jilosi.",
+     "column": "right"
+    }
+   ]
+  },
+  {
+   "layout": "closing",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Boqiy Meros: Samarqand Jahon Madaniyatida"
+    },
+    {
+     "type": "text",
+     "role": "body",
+     "text": "YuNESKO ro'yxatiga kiritilgan Samarqand obidalari Sharqdan Boburiylar Hindistonigacha me'moriy ilhom manbai bo'lib xizmat qilgan. Bu bebaho xazinani kelajak avlodlar uchun asrab-avaylash — barchamizning burchimizdir."
+    }
+   ]
+  }
+ ]
+}

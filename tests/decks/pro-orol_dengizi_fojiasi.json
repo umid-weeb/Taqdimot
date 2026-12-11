@@ -1,0 +1,333 @@
+{
+ "title": "Orol fojiasi: Tarixiy sabablar, ekologik oqibatlar va barqaror tiklanish choralari",
+ "slides": [
+  {
+   "layout": "title",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Orol dengizining qurishi insoniyat tarixidagi eng yirik antropogen ekologik inqirozlardan biridir"
+    },
+    {
+     "type": "text",
+     "role": "subtitle",
+     "text": "Suv resurslarining noto'g'ri boshqarilishi butun bir ekotizimni xavf ostiga qo'ydi. 1960-yilda 68 000 km² maydonni egallagan dengiz bugun cho'llanishga qarshi kurash maydoniga aylangan."
+    },
+    {
+     "type": "text",
+     "role": "agenda",
+     "text": "Orol inqirozini jilovlash agrotexnik modernizatsiya, yashil qoplamalar va xalqaro moliyalashtirish orqali kechmoqda\nMonokultura va keng ko'lamli irrigatsiya kanallari dengizning 90 foiz suv zaxirasidan mahrum qildi\nSuv havzasining parchalanishi mahalliy iqlimni keskin kontinental holatga keltirib, qurg'oqchilikni kuchaytirdi"
+    }
+   ],
+   "notes": "Hurmatli tinglovchilar, bugun biz Markaziy Osiyo mintaqasidagi eng og'riqli va global ahamiyatga ega muammo — Orol dengizi fojeasi hamda uni reabilitatsiya qilishning aniq mexanizmlarini ko'rib chiqamiz."
+  },
+  {
+   "layout": "bento_cards",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Orol inqirozini jilovlash agrotexnik modernizatsiya, yashil qoplamalar va xalqaro moliyalashtirish orqali kechmoqda"
+    },
+    {
+     "type": "card",
+     "card_title": "Gidrologik inqiroz",
+     "card_body": "Daryolar oqimining 85-90% qismi irrigatsiyaga yo'naltirilgan. Natijada dengiz sathi 1960-yildan beri qariyb 29 metrga pasaygan."
+    },
+    {
+     "type": "card",
+     "card_title": "Ekologik oqibat",
+     "card_body": "Orolqum cho'li shakllanib, yiliga millionlab tonna tuz va zaharli chang havoga ko'tarilmoqda. Suvning minerallashuvi 150-200 g/l gacha oshgan."
+    },
+    {
+     "type": "card",
+     "card_title": "Strategik yechim",
+     "card_body": "Dengiz tubida saksovulzorlar barpo etish, tomchilatib sug'orishni joriy qilish va BMT trast fondi ko'magida hududni barqarorlashtirish."
+    }
+   ],
+   "notes": "Qisqacha xulosa shuki: Orolni to'liq avvalgi holatiga qaytarish ilmiy jihatdan imkonsiz bo'lsa-da, insonlar yashashi uchun xavfsiz muhit yaratish va cho'llanishni to'xtatish to'liq o'z qo'limizda."
+  },
+  {
+   "layout": "timeline",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Monokultura va keng ko'lamli irrigatsiya kanallari dengizning 90 foiz suv zaxirasidan mahrum qildi"
+    },
+    {
+     "type": "event",
+     "date": "1960-yillar",
+     "title": "Irrigatsiya kengayishi",
+     "desc": "Qoraqum, Amu-Buxoro kabi yirik kanallar qazilib, asosiy suv oqimi paxta maydonlariga burildi."
+    },
+    {
+     "type": "event",
+     "date": "1970-yillar",
+     "title": "Infratuzilmadagi yo'qotishlar",
+     "desc": "Sug'orish tarmoqlarining 70% dan ortig'i betonlanmaganligi sababli suvning yarmi yo'lda bug'lanib, yerga singib ketdi."
+    },
+    {
+     "type": "event",
+     "date": "1980-yillar",
+     "title": "Oqimning to'xtashi",
+     "desc": "Amudaryo va Sirdaryo suvining Orolga quyilishi deyarli to'xtadi. Yillik tabiiy suv hajmi 56-60 km³ dan 2-5 km³ gacha tushib ketdi."
+    }
+   ],
+   "notes": "Ushbu xronologiya orqali fojianing tub ildizini ko'rishimiz mumkin: muammo tabiiy iqlim o'zgarishi emas, balki sun'iy agrar siyosat va suv isrofgarchiligi oqibatidir."
+  },
+  {
+   "layout": "stat_grid",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Suv havzasining parchalanishi mahalliy iqlimni keskin kontinental holatga keltirib, qurg'oqchilikni kuchaytirdi"
+    },
+    {
+     "type": "stat",
+     "stat_val": "+1.5–2.5 °C",
+     "stat_lbl": "Yozgi o'rtacha haroratning mintaqada oshishi"
+    },
+    {
+     "type": "stat",
+     "stat_val": "-20-30%",
+     "stat_lbl": "Havoning nisbiy namligi pasayishi"
+    },
+    {
+     "type": "stat",
+     "stat_val": "10-15 kun",
+     "stat_lbl": "Qishloq xo'jaligida vegetatsiya davrining qisqarishi"
+    },
+    {
+     "type": "stat",
+     "stat_val": "150-200 g/l",
+     "stat_lbl": "Suvning minerallashuv darajasi (10 g/l dan oshgan)"
+    }
+   ],
+   "notes": "Dengiz qurishi faqat suv yo'qolishi emas. Orol mikroiqlim yaratuvchi gigant mexanizm edi va uning sinishi Markaziy Osiyo qishloq xo'jaligiga to'g'ridan-to'g'ri ta'sir ko'rsatmoqda."
+  },
+  {
+   "layout": "bento_cards",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Dengiz tubida hosil bo'lgan Orolqum cho'li zaharli tuz va pestitsid bo'ronlarining markaziga aylandi"
+    },
+    {
+     "type": "card",
+     "card_title": "Zaharli chang emissiyasi",
+     "card_body": "Qurigan tubda yig'ilgan o'g'it va pestitsid qoldiqlari natriy xlorid bilan birikib, mayda zaharli changga aylanadi. Har yili 75-100 mln tonna chang havoga ko'tariladi."
+    },
+    {
+     "type": "card",
+     "card_title": "Keng ko'lamli tarqalish",
+     "card_body": "Kuchli shamollar bu zaharli tuzlarni yiliga 1 000 kilometrgacha bo'lgan masofaga olib borib, butun mintaqa ekologiyasiga xavf soladi."
+    },
+    {
+     "type": "card",
+     "card_title": "Ikkilamchi sho'rlanish",
+     "card_body": "Tuz bo'ronlari oqibatida unumdor qishloq xo'jaligi yerlari yaroqsiz holga kelib, hosildorlik keskin pasaymoqda."
+    }
+   ],
+   "notes": "Orolqum — sayyoramizdagi eng yosh cho'l. Undan ko'tarilayotgan chang qor va muzliklar ustiga tushib, butun mintaqa chuchuk suv manbalarini eritishni tezlashtirmoqda."
+  },
+  {
+   "layout": "stat_grid",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Ekologik tanglik Orolbo'yi aholisining sog'lig'i va ijtimoiy farovonligiga bevosita zarba berdi"
+    },
+    {
+     "type": "stat",
+     "stat_val": "2-4 baravar",
+     "stat_lbl": "Ichimlik suvidagi minerallashuv darajasining sanitariya me'yorlaridan oshishi"
+    },
+    {
+     "type": "stat",
+     "stat_val": "60 000+",
+     "stat_lbl": "Baliqchilik sanoatining barham topishi oqibatida yo'qotilgan ish o'rinlari"
+    },
+    {
+     "type": "stat",
+     "stat_val": "40 000 tonna",
+     "stat_lbl": "1960-yilda ovlangan baliq hajmi (1985-yilga kelib bu ko'rsatkich nolga tushgan)"
+    }
+   ],
+   "notes": "Ekologik inqiroz birinchi navbatda insonlar hayotida o'z aksini topadi. Mo'ynoq shahri bir paytlar yirik port va konserva zavodiga ega edi, suv chekingach uzoq yillar turg'unlikda qoldi."
+  },
+  {
+   "layout": "two_column",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Shimoliy va Janubiy Orol tajribasi: Ko'korol to'g'oni va fitomelioratsiya turlicha natijalar berdi"
+    },
+    {
+     "type": "card",
+     "card_title": "Shimoliy Orol (Qozog'iston)",
+     "card_body": "2005-yilda Ko'korol to'g'oni qurilib, Sirdaryo suvi to'plandi. Natijada suv sathi 42 metrga ko'tarildi va baliq ovlash hajmi yiliga 8 000 tonnaga yetib, qisman tiklanishga erishildi.",
+     "column": "left"
+    },
+    {
+     "type": "card",
+     "card_title": "Janubiy Orol (O'zbekiston)",
+     "card_body": "Hudud hajmi o'ta katta bo'lgani sababli uni suv bilan to'ldirish imkonsiz deb baholandi. Asosiy e'tibor qurigan tubni o'simliklar bilan qoplashga (fitomelioratsiya) qaratildi.",
+     "column": "right"
+    }
+   ],
+   "notes": "Ikki mamlakat ikki xil strategiyani tanladi: Qozog'iston kichik havzani to'g'on bilan qutqarib qoldi, O'zbekiston esa xavfli hududni o'rmonga aylantirish orqali zararni jilovlamoqda."
+  },
+  {
+   "layout": "flowchart",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Dengiz tubida saksovul ekish — tuz ko'chishini to'xtatuvchi eng samarali biologik to'siqdir"
+    },
+    {
+     "type": "step",
+     "step_num": 1,
+     "step_title": "Davlat dasturi va ko'lam",
+     "step_desc": "2018-yildan buyon qurigan tubda fitomelioratsiya olib borilmoqda. Hozirga qadar 1,8 mln gektardan ortiq maydonda yashil qoplamalar yaratildi."
+    },
+    {
+     "type": "step",
+     "step_num": 2,
+     "step_title": "Ekish texnologiyasi",
+     "step_desc": "Qurg'oqchilikka va sho'rga chidamli saksovul, qandim, qorabaroq kabi cho'l o'simliklari aviatsiya va maxsus texnikalar yordamida ommaviy ekilmoqda."
+    },
+    {
+     "type": "step",
+     "step_num": 3,
+     "step_title": "Biologik himoya",
+     "step_desc": "O'simlik ildizlari qumni mustahkamlaydi. Bir tup katta saksovul 4 tonnagacha ko'chma qum va tuzni ushlab qolib, mikroiqlimni yaxshilaydi."
+    }
+   ],
+   "notes": "Saksovul ekish — tabiat bilan uyg'un holda kurashish usulidir. Bu chora Orolqumdan ko'tarilayotgan tuz bo'ronlarining intensivligini 40-50 foizgacha pasaytirishga xizmat qiladi."
+  },
+  {
+   "layout": "stat_grid",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Agro-sektorda suv tejovchi texnologiyalarni joriy etish havzaga oqib keluvchi suvni 30 foizga oshirishi mumkin"
+    },
+    {
+     "type": "stat",
+     "stat_val": "90%",
+     "stat_lbl": "Qishloq xo'jaligiga sarflanadigan chuchuk suv ulushi"
+    },
+    {
+     "type": "stat",
+     "stat_val": "40-50%",
+     "stat_lbl": "Tomchilatib sug'orish orqali suv sarfini qisqartirish"
+    },
+    {
+     "type": "stat",
+     "stat_val": "1 mln+ ga",
+     "stat_lbl": "Suv tejovchi texnologiyalar tatbiq etilgan maydonlar"
+    },
+    {
+     "type": "stat",
+     "stat_val": "~0%",
+     "stat_lbl": "Kanallarni betonlash orqali qisqaradigan yo'qotishlar"
+    }
+   ],
+   "notes": "Orolning fojiasi dalalardagi isrofgarchilikdan boshlangan. Demak, yechim ham agrar sektorni raqamlashtirish va har tomchi suvni qat'iy hisobga olish orqali amalga oshiriladi. Eski usulda egatlab sug'orishdan voz kechish Orolbo'yidagi barcha daryo o'zanlarini suv bilan ta'minlashning kalitidir."
+  },
+  {
+   "layout": "timeline",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "BMT Trast fondi va xalqaro moliya institutlari Orolbo'yiga innovatsion investitsiyalarni yo'naltirmoqda"
+    },
+    {
+     "type": "event",
+     "date": "2018",
+     "title": "Trast fondi",
+     "desc": "BMT shafeligida Inson xavfsizligi bo'yicha Ko'p sheriklik Trast fondi tashkil etildi"
+    },
+    {
+     "type": "event",
+     "date": "2021",
+     "title": "Ekologik zona",
+     "desc": "BMT Bosh Assambleyasi Orolbo'yini 'Ekologik innovatsiyalar va texnologiyalar zonasi' deb e'lon qildi"
+    },
+    {
+     "type": "event",
+     "date": "Hozirgi kun",
+     "title": "Xalqaro donorlar",
+     "desc": "YeI, Yaponiya, Koreya va Germaniya tibbiyot, suv va kichik biznesni qo'llab-quvvatlamoqda"
+    },
+    {
+     "type": "event",
+     "date": "Natija",
+     "title": "$130 mln+ investitsiya",
+     "desc": "O'nlab ijtimoiy va ekologik loyihalar muvaffaqiyatli moliyalashtirildi"
+    }
+   ],
+   "notes": "Global hamkorliksiz bunday masshtabdagi ekologik hududni tiklash va ijtimoiy barqarorlikni ta'minlash imkonsiz. Xalqaro hamjamiyat Orol fojiasini faqat Markaziy Osiyo muammosi emas, balki global iqlim o'zgarishining sinov poligoni sifatida qabul qilmoqda."
+  },
+  {
+   "layout": "flowchart",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Orol muammosini tizimli hal qilish uchun mintaqaviy 4 bosqichli strategik yo'l xaritasi zarur"
+    },
+    {
+     "type": "step",
+     "step_num": 1,
+     "step_title": "Suv kvotalarini raqamlashtirish",
+     "step_desc": "Amudaryo va Sirdaryo havzasida transchegaraviy real-vaqt monitoringini joriy etish"
+    },
+    {
+     "type": "step",
+     "step_num": 2,
+     "step_title": "Cho'l o'rmonzorlarini kengaytirish",
+     "step_desc": "Orolqum tubida yana 1 million gektarga saksovul ekib, xavfli zonalarni qoplash"
+    },
+    {
+     "type": "step",
+     "step_num": 3,
+     "step_title": "Toza ichimlik suvi kafolati",
+     "step_desc": "Qoraqalpog'istonning chekka ovullarida zamonaviy tuzsizlantirish stansiyalarini qurish"
+    },
+    {
+     "type": "step",
+     "step_num": 4,
+     "step_title": "Iqlimga mos agro-biznes",
+     "step_desc": "Sho'rga chidamli ekinlar (galofitlar) yetishtirish va ekoturizmni rivojlantirish"
+    }
+   ],
+   "notes": "Bu tavsiyalar quruq shior emas, balki aniq vaqt va resurslarga bog'langan kompleks chora-tadbirlar rejasidir. Har bir qadam qat'iy ilmiy monitoring, qonuniy mezonlar va 1992-yilgi Almatı kelishuvi kabi davlatlararo hujjatlarga asoslanishi shart."
+  },
+  {
+   "layout": "closing",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Orol saboqlari: Tabiiy resurslarni asrash — kelajak sivilizatsiyasi xavfsizligining garovidir"
+    },
+    {
+     "type": "text",
+     "role": "body",
+     "text": "Orol inqirozi iqtisodiy o'sish ekologiya hisobiga bo'lmasligi kerakligini isbotlagan qimmatli saboqdir. Biz yo'qotilgan dengizni qaytara olmasligimiz mumkin, lekin yangi yashil ekotizim yaratishga qodirmiz. Harakatlarni bugun birlashtirish orqali Markaziy Osiyo yashil iqtisodiyot va suv tejamkorligi markaziga aylanishi kerak."
+    }
+   ],
+   "notes": "Xulosa qilib aytganda: Orol dengizi taqdiri insoniyatning tabiatga bo'lgan munosabati ko'zgusidir. Orol fojiasi natijasida yo'qotilgan ekologik xizmatlarning global iqtisodiy zarari yuzlab milliard dollarga baholanadi. Bugungi harakatlarimiz ertangi kunda mintaqaning barqaror hayotini belgilab beradi. E'tiboringiz uchun rahmat!"
+  }
+ ]
+}

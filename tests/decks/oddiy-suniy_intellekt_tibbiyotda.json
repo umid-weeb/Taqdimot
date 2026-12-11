@@ -1,0 +1,188 @@
+{
+ "title": "Sun'iy intellekt tibbiyotda",
+ "slides": [
+  {
+   "layout": "title",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Sun'iy intellekt tibbiyotda: Yangi davr diagnostikasi"
+    },
+    {
+     "type": "text",
+     "role": "subtitle",
+     "text": "Sog'liqni saqlash tizimidagi raqamli transformatsiya va aqlli algoritmlar ko'magi"
+    },
+    {
+     "type": "text",
+     "role": "agenda",
+     "text": "Tibbiyotda SI ning o'rni va rivojlanish bosqichlari\nTibbiy tasvirlar tahlili va erta diagnostika\nYangi dori vositalarini yaratish va modellashtirish"
+    }
+   ]
+  },
+  {
+   "layout": "image_showcase",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Tibbiyotda SI ning o'rni va rivojlanish bosqichlari"
+    },
+    {
+     "type": "card",
+     "card_title": "Big Data tahlili",
+     "card_body": "Katta hajmdagi tibbiy ma'lumotlar bazasini soniyalar ichida tezkor qayta ishlash."
+    },
+    {
+     "type": "card",
+     "card_title": "Erta bosqichda aniqlash",
+     "card_body": "Mashinali o'rganish orqali kasallik belgilarini boshlang'ich davridayoq fosh etish."
+    },
+    {
+     "type": "card",
+     "card_title": "Shaxsiylashtirilgan davolash",
+     "card_body": "Har bir bemorning individual ko'rsatkichlariga mos davolash rejasini tuzish."
+    }
+   ]
+  },
+  {
+   "layout": "flowchart",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Tibbiy tasvirlar tahlili va erta diagnostika"
+    },
+    {
+     "type": "step",
+     "step_num": 1,
+     "step_title": "Tasvirlarni kiritish",
+     "step_desc": "MRT, KT va rentgen tasvirlarini raqamli tizimga yuklash."
+    },
+    {
+     "type": "step",
+     "step_num": 2,
+     "step_title": "Neyrotarmoq tahlili",
+     "step_desc": "Algoritmlar orqali mikro-o'zgarishlar va anomaliyalarni skanerlash."
+    },
+    {
+     "type": "step",
+     "step_num": 3,
+     "step_title": "Xulosa va tavsiya",
+     "step_desc": "Shifokorga ehtimoliy tashxis va klinik tavsiyalarni tezkor taqdim etish."
+    }
+   ]
+  },
+  {
+   "layout": "image_showcase",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Yangi dori vositalarini yaratish va modellashtirish"
+    },
+    {
+     "type": "card",
+     "card_title": "Molekulyar sintez",
+     "card_body": "Kimyoviy birikmalarni kompyuterda sintezlash va ularning ta'sirini virtual sinash."
+    },
+    {
+     "type": "card",
+     "card_title": "Vaqtni tejash",
+     "card_body": "Yangi dori vositalarini ishlab chiqish jarayonini yillardan oylarga qisqartirish."
+    },
+    {
+     "type": "card",
+     "card_title": "Xavfsizlik prognozi",
+     "card_body": "Klinik sinovlarning mumkin bo'lgan nojo'ya ta'sirlarini oldindan modellashtirish."
+    }
+   ]
+  },
+  {
+   "layout": "two_column",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "An'anaviy va SI asosidagi diagnostika"
+    },
+    {
+     "type": "card",
+     "card_title": "An'anaviy diagnostika",
+     "card_body": "Inson omiliga tayanadi va laboratoriya tahlillari uchun ko'p vaqt talab qiladi.",
+     "column": "left"
+    },
+    {
+     "type": "card",
+     "card_title": "SI asosidagi diagnostika",
+     "card_body": "Millionlab ma'lumotlarni qisqa fursatda tahlil qilib, shifokor xatosini kamaytiradi.",
+     "column": "right"
+    }
+   ]
+  },
+  {
+   "layout": "closing",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Robotik jarrohlik va avtomatlashtirilgan amaliyotlar"
+    },
+    {
+     "type": "text",
+     "role": "body",
+     "text": "Mikrojarrohlikda yuqori aniqlik, asoratlarning kamayishi va to'liq shifokor nazorati ostidagi robot tizimlari — tibbiyot kelajagini yangi bosqichga olib chiqmoqda."
+    }
+   ]
+  },
+  {
+   "layout": "image_showcase",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Etik masalalar va ma'lumotlar xavfsizligi"
+    },
+    {
+     "type": "card",
+     "card_title": "Ma'lumotlar maxfiyligi",
+     "card_body": "Bemorlarning shaxsiy va tibbiy ma'lumotlarini qat'iy himoya qilish zarurati."
+    },
+    {
+     "type": "card",
+     "card_title": "Javobgarlik chegarasi",
+     "card_body": "Algoritmik xatolik yuz berganda javobgarlik mexanizmini aniq belgilash."
+    },
+    {
+     "type": "card",
+     "card_title": "Inson nazorati",
+     "card_body": "Yakuniy klinik qaror qabul qilishda shifokor ekspertizasining ustuvorligi."
+    },
+    {
+     "type": "image",
+     "role": "inline",
+     "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5e/Entrance_to_History_of_Science_Museum%2C_Oxford_2026-01-18.jpg/1920px-Entrance_to_History_of_Science_Museum%2C_Oxford_2026-01-18.jpg",
+     "caption": "Entrance to History of Science Museum, Oxford 2026-01-18",
+     "attribution": "The wub / Wikimedia Commons",
+     "license": "CC BY-SA 4.0"
+    }
+   ]
+  },
+  {
+   "layout": "closing",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Kelajak tibbiyoti: Shifokor va SI hamkorligi"
+    },
+    {
+     "type": "text",
+     "role": "body",
+     "text": "Sun'iy intellekt shifokorning o'rnini bosmaydi, balki insoniy g'amxo'rlik va ilg'or texnologiyalarni uyg'unlashtirib, tibbiy xizmatni yanada qulay va samarali qiladi."
+    }
+   ]
+  }
+ ]
+}

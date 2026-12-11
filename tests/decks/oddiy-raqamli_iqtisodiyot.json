@@ -1,0 +1,218 @@
+{
+ "title": "Raqamli iqtisodiyot: Zamonaviy taraqqiyot drayveri",
+ "slides": [
+  {
+   "layout": "title",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Raqamli iqtisodiyot: Zamonaviy taraqqiyot drayveri"
+    },
+    {
+     "type": "text",
+     "role": "subtitle",
+     "text": "Bozor transformatsiyasi va yangi iqtisodiy imkoniyatlar davri"
+    },
+    {
+     "type": "text",
+     "role": "agenda",
+     "text": "Raqamli iqtisodiyotning mohiyati\nAsosiy ustunlar va infratuzilma\nGlobal raqamli iqtisodiyot ko'rsatkichlari"
+    }
+   ]
+  },
+  {
+   "layout": "image_showcase",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Raqamli iqtisodiyotning mohiyati"
+    },
+    {
+     "type": "card",
+     "card_title": "Yangi iqtisodiy model",
+     "card_body": "Raqamli texnologiyalar va elektron xizmatlar negizida qurilgan zamonaviy faoliyat tizimi."
+    },
+    {
+     "type": "card",
+     "card_title": "Ma'lumotlar — strategik resurs",
+     "card_body": "Katta hajmdagi ma'lumotlar qiymat yaratish va boshqaruv samaradorligining asosiy omili."
+    },
+    {
+     "type": "card",
+     "card_title": "Yaxlit ekotizim",
+     "card_body": "Elektron tijorat, zamonaviy fintex va davlat xizmatlarining o'zaro uzviy integratsiyasi."
+    }
+   ]
+  },
+  {
+   "layout": "flowchart",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Asosiy ustunlar va infratuzilma"
+    },
+    {
+     "type": "step",
+     "step_num": 1,
+     "step_title": "Aloqa va infratuzilma",
+     "step_desc": "Yuqori tezlikdagi keng polosali internet va zamonaviy ma'lumotlar markazlari."
+    },
+    {
+     "type": "step",
+     "step_num": 2,
+     "step_title": "Inson kapitali",
+     "step_desc": "Zamonaviy IT ko'nikmalarga ega malakali mutaxassislar bazasini shakllantirish."
+    },
+    {
+     "type": "step",
+     "step_num": 3,
+     "step_title": "To'lovlar va qonunchilik",
+     "step_desc": "Xavfsiz elektron to'lov tizimlari va moslashuvchan huquqiy-me'yoriy muhit."
+    }
+   ]
+  },
+  {
+   "layout": "stat_grid",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Global raqamli iqtisodiyot ko'rsatkichlari"
+    },
+    {
+     "type": "stat",
+     "stat_val": "15%+",
+     "stat_lbl": "Jahon yalpi ichki mahsulotidagi raqamli sektor ulushi"
+    },
+    {
+     "type": "stat",
+     "stat_val": "$5T+",
+     "stat_lbl": "Global elektron tijoratning yillik aylanma hajmi"
+    },
+    {
+     "type": "stat",
+     "stat_val": "2.5x",
+     "stat_lbl": "Ilg'or texnologik startaplarga kiritilayotgan investitsiyalar o'sishi"
+    }
+   ]
+  },
+  {
+   "layout": "two_column",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "An'anaviy va raqamli iqtisodiyot: Taqqoslash"
+    },
+    {
+     "type": "card",
+     "card_title": "An'anaviy iqtisodiyot",
+     "card_body": "Jismoniy tovarlar, qog'ozbozlik, sekin byurokratik jarayonlar va cheklangan lokal bozor.",
+     "column": "left"
+    },
+    {
+     "type": "card",
+     "card_title": "Raqamli iqtisodiyot",
+     "card_body": "Chegarasiz elektron xizmatlar, real vaqt rejimidagi avtomatlashtirish va minimal tranzaksiya xarajatlari.",
+     "column": "right"
+    }
+   ]
+  },
+  {
+   "layout": "closing",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Asosiy texnologik drayverlar"
+    },
+    {
+     "type": "text",
+     "role": "body",
+     "text": "Sun'iy intellekt, Big Data tahlili, bulutli hisoblashlar va blokcheyn yangi raqamli davr poydevorini belgilab beruvchi asosiy kuchdir."
+    }
+   ]
+  },
+  {
+   "layout": "timeline",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "O'zbekistonda raqamlashtirish bosqichlari"
+    },
+    {
+     "type": "event",
+     "date": "2013–2019",
+     "title": "Elektron hukumat poydevori",
+     "desc": "Yagona interaktiv davlat xizmatlari portali va asosiy ma'lumotlar bazalarining yaratilishi."
+    },
+    {
+     "type": "event",
+     "date": "2020",
+     "title": "«Raqamli O'zbekiston – 2030»",
+     "desc": "Tarmoqlar va hududlarni to'liq raqamli transformatsiya qilish strategiyasining qabul qilinishi."
+    },
+    {
+     "type": "event",
+     "date": "Bugungi kun",
+     "title": "IT Park va eksport o'sishi",
+     "desc": "Keng infratuzilma tarmog'i, xalqaro bozorlarga chiqish va IT xizmatlari eksportining karrali ortishi."
+    }
+   ]
+  },
+  {
+   "layout": "image_showcase",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Xavf-xatarlar va kiberxavfsizlik"
+    },
+    {
+     "type": "card",
+     "card_title": "Ma'lumotlar daxlsizligi",
+     "card_body": "Shaxsiy va moliyaviy axborotlarning ruxsatsiz tarqalishi hamda maxfiylikning buzilish xavfi."
+    },
+    {
+     "type": "card",
+     "card_title": "Tizimli kiberhujumlar",
+     "card_body": "Kritik axborot infratuzilmasi va davlat boshqaruvi tizimlariga nisbatan tahdidlarning ortishi."
+    },
+    {
+     "type": "card",
+     "card_title": "Raqamli tengsizlik",
+     "card_body": "Markaz va olis hududlar o'rtasidagi internet tezligi hamda texnologik savodxonlik tafovuti."
+    }
+   ]
+  },
+  {
+   "layout": "quote",
+   "elements": [
+    {
+     "type": "quote",
+     "text": "Raqamlashtirish — bu shunchaki qulaylik emas, balki global raqobatbardoshlik omilidir. Kelajak iqtisodiyoti tezkor qarorlar va ma'lumotlar tahlili ustiga quriladi.",
+     "author": "Zamonaviy strategik qarash"
+    }
+   ]
+  },
+  {
+   "layout": "closing",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Kelajak raqamli jamiyat qo'lida"
+    },
+    {
+     "type": "text",
+     "role": "body",
+     "text": "Doimiy texnologik moslashuvchanlik va inson kapitaliga kiritilgan sarmoya yuksak taraqqiyot kafolatidir. E'tiboringiz uchun rahmat!"
+    }
+   ]
+  }
+ ]
+}

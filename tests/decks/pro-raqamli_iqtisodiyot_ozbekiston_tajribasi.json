@@ -1,0 +1,343 @@
+{
+ "title": "Raqamli iqtisodiyot: O'zbekiston tajribasi va kelajak istiqbollari",
+ "slides": [
+  {
+   "layout": "title",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Raqamli iqtisodiyot: O'zbekistonning transformatsiya yo'li va kelajak istiqbollari"
+    },
+    {
+     "type": "text",
+     "role": "subtitle",
+     "text": "Mintaqaviy IT-markazga aylanish yo'lidagi infratuzilma, inson kapitali va strategik islohotlar tahlili"
+    },
+    {
+     "type": "text",
+     "role": "agenda",
+     "text": "O'zbekiston raqamli transformatsiyani tezlashtirmoqda, ammo barqaror o'sish uchun infratuzilma va kadrlar sifatini oshirish zarur\n'Raqamli O'zbekiston - 2030' strategiyasi davlat va iqtisodiyotni raqamlashtirishning asosiy drayveri bo'lib xizmat qilmoqda\nIT Park rezidentlari soni va xizmatlar eksporti so'nggi 5 yilda misli ko'rilmagan darajada o'sdi"
+    }
+   ],
+   "notes": "Assalomu alaykum. Bugun biz O'zbekistonning raqamli iqtisodiyot sohasidagi tajribasini, erishilgan yutuqlar va oldimizda turgan strategik vazifalarni ko'rib chiqamiz."
+  },
+  {
+   "layout": "two_column",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Raqamli iqtisodiyot o'smoqda, biroq tizimli infratuzilma va malakali kadrlar taqchilligi saqlanmoqda"
+    },
+    {
+     "type": "card",
+     "card_title": "Ijobiy drayverlar va o'sish sur'atlari",
+     "card_body": "'Raqamli O'zbekiston - 2030' dasturi va IT Park imtiyozlari IT-eksport hajmini keskin oshirdi; FinTech va E-commerce sohasida ilk milliy unicorn (Uzum, >$1 mlrd) shakllandi.",
+     "column": "left"
+    },
+    {
+     "type": "card",
+     "card_title": "Hal etilishi lozim bo'lgan to'siqlar",
+     "card_body": "Hududlarda barqaror yuqori tezlikdagi internet infratuzilmasi yetarli emas; global bozor talablariga javob beradigan yuqori malakali (Senior) IT-mutaxassislar yetishmovchiligi sezilmoqda.",
+     "column": "right"
+    }
+   ],
+   "notes": "Ushbu taqdimotning asosiy xulosasi shuki: bizda kuchli start bor. IT eksport va FinTech jadal o'smoqda. Ammo bu o'sishni saqlab qolish uchun biz BPO (autsorsing) dan KPO (bilim talab qiladigan xizmatlar) ga o'tishimiz, infratuzilma va ta'limga jiddiy sarmoya kiritishimiz shart."
+  },
+  {
+   "layout": "bento_cards",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "'Raqamli O'zbekiston - 2030' strategiyasi davlat va iqtisodiyot transformatsiyasiga mustahkam poydevor yaratdi"
+    },
+    {
+     "type": "card",
+     "card_title": "Keng ko'lamli qamrov",
+     "card_body": "Hududlar va tarmoqlarni to'liq raqamlashtirish doirasida 400 dan ziyod axborot tizimlari hamda davlat elektron xizmatlari joriy etildi."
+    },
+    {
+     "type": "card",
+     "card_title": "Fiskal imtiyozlar paketi",
+     "card_body": "IT Park rezidentlari 2028-yilgacha barcha turdagi soliqlardan ozod qilinib, qulay bojxona va viza preferensiyalari bilan ta'minlandi."
+    },
+    {
+     "type": "card",
+     "card_title": "Institutsional islohotlar",
+     "card_body": "Raqamli texnologiyalar vazirligi tashkil etildi, startap ekotizimini moliyalashtirish va boshqarish vakolatlari sezilarli darajada kengaytirildi."
+    }
+   ],
+   "notes": "Davlat raqamlashtirishni ustuvor vazifa qilib belgiladi. 'Raqamli O'zbekiston - 2030' dasturi shunchaki hujjat emas, balki IT Park faoliyati va soliq imtiyozlari orqali real iqtisodiy samara berayotgan mexanizmdir."
+  },
+  {
+   "layout": "stat_grid",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "IT Park eksport va rezidentlar soni bo'yicha so'nggi 5 yilda rekord natijalarni qayd etdi"
+    },
+    {
+     "type": "stat",
+     "stat_val": "$344 mln",
+     "stat_lbl": "2023-yildagi yillik IT-xizmatlar eksporti hajmi"
+    },
+    {
+     "type": "stat",
+     "stat_val": "1 600+",
+     "stat_lbl": "Ro'yxatdan o'tgan faol IT Park rezident kompaniyalari"
+    },
+    {
+     "type": "stat",
+     "stat_val": "26 000+",
+     "stat_lbl": "Rezident kompaniyalarda yaratilgan yuqori daromadli ish o'rinlari"
+    },
+    {
+     "type": "stat",
+     "stat_val": ">$1 mlrd",
+     "stat_lbl": "Ilk milliy unicorn kompaniyasi (Uzum ekotizimi) bozor bahosi"
+    }
+   ],
+   "notes": "Raqamlar o'zi uchun gapiradi. 2019-yilda IT eksportimiz deyarli yo'q edi. 2023-yilda esa bu ko'rsatkich 344 million dollarga yetdi. Bu asosan xorijiy kompaniyalarni jalb qilish va mahalliy yoshlarni BPO sohasiga jalb etish hisobiga amalga oshdi."
+  },
+  {
+   "layout": "title",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Raqamli iqtisodiyot: O'zbekiston tajribasi va kelajak istiqbollari"
+    },
+    {
+     "type": "text",
+     "role": "subtitle",
+     "text": "Davlat xizmatlari, FinTech, elektron tijorat va infratuzilma rivoji"
+    }
+   ],
+   "notes": "Assalomu alaykum. Bugungi taqdimotimizda O'zbekistonda raqamli iqtisodiyotning rivojlanish bosqichlari, erishilgan yutuqlar va kelajakdagi istiqbollarni ko'rib chiqamiz."
+  },
+  {
+   "layout": "bento_cards",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Davlat xizmatlarini raqamlashtirish (E-Hukumat) byurokratiyani keskin qisqartirdi"
+    },
+    {
+     "type": "card",
+     "card_title": "Yagona darcha tamoyili",
+     "card_body": "My.gov.uz portali orqali yuzlab xizmatlar onlayn ko'rsatilmoqda. 5 milliondan ortiq faol foydalanuvchi ro'yxatdan o'tgan."
+    },
+    {
+     "type": "card",
+     "card_title": "Ma'lumotlar integratsiyasi",
+     "card_body": "Davlat idoralari o'rtasida qog'oz almashinuvi bekor qilindi. Aholi va tadbirkorlardan 70 dan ortiq turdagi ma'lumotnomalarni talab qilish to'xtatildi."
+    },
+    {
+     "type": "card",
+     "card_title": "Korrupsiyaning kamayishi",
+     "card_body": "Inson omilining qisqarishi hisobiga davlat xizmatlarini ko'rsatishda shaffoflik va ochiqlik sezilarli darajada oshdi."
+    }
+   ],
+   "notes": "Elektron hukumat byurokratiyaga qarshi eng kuchli quroldir. Bugungi kunda 5 milliondan ortiq fuqaro my.gov.uz orqali uydan chiqmasdan xizmatlardan foydalanmoqda. Bu nafaqat vaqtni tejaydi, balki korrupsiya xavfini ham minimallashtiradi."
+  },
+  {
+   "layout": "stat_grid",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "FinTech sektori naqd pulsiz iqtisodiyotga o'tishni tezlashtirib, moliyaviy inklyuzivlikni oshirmoqda"
+    },
+    {
+     "type": "stat",
+     "stat_val": "10 mln+",
+     "stat_lbl": "Click va Payme tizimlarining har biridagi faol foydalanuvchilar"
+    },
+    {
+     "type": "stat",
+     "stat_val": "35 mln+",
+     "stat_lbl": "O'zbekistonda muomalaga chiqarilgan bank kartalari soni"
+    },
+    {
+     "type": "stat",
+     "stat_val": "P2P",
+     "stat_lbl": "Chakana savdoda naqd pulsiz hisob-kitoblar ulushining keskin o'sishi"
+    }
+   ],
+   "notes": "O'zbekiston FinTech bozorida chinakam inqilob yuz berdi. P2P o'tkazmalar va QR-to'lovlar oddiy bozorlardan tortib yirik savdo tarmoqlarigacha odatiy holga aylandi. Bu yashirin iqtisodiyotni qisqartirishning eng samarali yo'lidir."
+  },
+  {
+   "layout": "comparison_table",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Elektron tijorat va raqamli ekotizimlar chakana savdo bozorini tubdan o'zgartirmoqda"
+    },
+    {
+     "type": "table",
+     "columns": [
+      "Xususiyat",
+      "An'anaviy savdo",
+      "Raqamli ekotizim (Uzum misolida)"
+     ],
+     "rows": [
+      [
+       "Biznes tuzilmasi",
+       "Tarqoq xizmatlar va jismoniy do'konlar",
+       "Marketpleys, fintex va logistikaning yagona platformasi"
+      ],
+      [
+       "Hududiy qamrov",
+       "Cheklangan hududiy savdo",
+       "Respublika bo'ylab 100+ shaharda tarqatish punktlari (PVZ)"
+      ],
+      [
+       "Moliyaviy natija",
+       "Sekin o'suvchi chakana aylanma",
+       "Yuzlab million dollarlik aylanma va ilk 'yakkashox' maqomi"
+      ]
+     ]
+    }
+   ],
+   "notes": "Uzum misoli shuni ko'rsatadiki, O'zbekiston bozori yirik raqamli ekotizimlarni qabul qilishga tayyor. Logistika, muddatli to'lov va onlayn do'konning birikishi an'anaviy bozorlar o'rnini zamonaviy e-commerce'ga boshatib bermoqda."
+  },
+  {
+   "layout": "two_column",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Raqamli infratuzilma kengaymoqda, biroq hududlarda internet qamrovi hamon muammo"
+    },
+    {
+     "type": "card",
+     "card_title": "Erishilgan yutuqlar",
+     "card_body": "Asosiy shaharlarda optik tolali tarmoqlar qamrovi yaxshilandi. Xalqaro internet kanali o'tkazuvchanligi sezilarli darajada oshirildi.",
+     "column": "left"
+    },
+    {
+     "type": "card",
+     "card_title": "Mavjud muammolar",
+     "card_body": "Chekka qishloqlarda ulanish darajasi past. Mobil internet tezligi bo'yicha hamon kuchli 50 talikka kirmaymiz. Ma'lumotlar markazlarida energiya ta'minotidagi uzilishlar xavfi mavjud.",
+     "column": "right"
+    }
+   ],
+   "notes": "Har qanday raqamli iqtisodiyotning qon tomiri — bu internet. Biz optik tolali tarmoqlarni kengaytirmoqdamiz, biroq mobil internet tezligi va qishloqlardagi qamrov bo'yicha hali qilinadigan ishlar ko'p. Infratuzilma cheklovlari IT-sektor o'sishini sekinlashtirishi mumkin."
+  },
+  {
+   "layout": "closing",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "E'tiboringiz uchun rahmat!"
+    },
+    {
+     "type": "text",
+     "role": "body",
+     "text": "Barqaror raqamli iqtisodiyot uchun telekommunikatsiya infratuzilmasiga investitsiyalarni ko'paytirish va innovatsiyalarni qo'llab-quvvatlashda davom etishimiz zarur."
+    }
+   ],
+   "notes": "Taqdimotimiz o'z nihoyasiga yetdi. Savollaringiz bo'lsa, bajonidil javob beraman."
+  },
+  {
+   "layout": "two_column",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "IT-kadrlar bazasi kengaymoqda, biroq yuqori malakali (Senior) mutaxassislar taqchilligi saqlanib qolmoqda"
+    },
+    {
+     "type": "card",
+     "card_title": "Ommaviy ta'lim va Junior kadrlar",
+     "card_body": "«Bir million o'zbek dasturchilari» loyihasi va xususiy markazlar (Najot Ta'lim, PDP) orqali 100 mingdan ortiq yoshlar IT sohasiga kirib keldi.",
+     "column": "left"
+    },
+    {
+     "type": "card",
+     "card_title": "Sifat muammosi va Senior ehtiyoji",
+     "card_body": "Eksportga yo'naltirilgan kompaniyalar uchun xalqaro darajadagi arxitektorlar, ma'lumotlar tahlilchilari va kiberxavfsizlik bo'yicha Senior kadrlar yetishmaydi.",
+     "column": "right"
+    }
+   ],
+   "notes": "Biz 'Junior'lar armiyasini yaratishga muvaffaq bo'ldik. Endigi vazifa — ularni 'Middle' va 'Senior' darajasiga olib chiqish. Xalqaro buyurtmachilar murakkab loyihalarni ishonib topshirishi uchun bizga chuqur bilimga ega muhandislar kerak."
+  },
+  {
+   "layout": "flowchart",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Raqobatbardoshlikni saqlash uchun BPO'dan yuqori qo'shilgan qiymatli KPO va IT-mahsulotlarga o'tish talab etiladi"
+    },
+    {
+     "type": "step",
+     "step_num": 1,
+     "step_title": "BPO (Business Process Outsourcing)",
+     "step_desc": "Call-markazlar va oddiy texnik qo'llab-quvvatlash. Hozirgi asosiy o'sish nuqtasi va eksportning katta qismini tashkil etadi."
+    },
+    {
+     "type": "step",
+     "step_num": 2,
+     "step_title": "KPO (Knowledge Process Outsourcing)",
+     "step_desc": "Ma'lumotlar tahlili, moliyaviy modellashtirish va murakkab dasturlash. Bitta xodimdan keladigan tushumni 3-5 barobar oshiradi."
+    },
+    {
+     "type": "step",
+     "step_num": 3,
+     "step_title": "Product Development",
+     "step_desc": "O'zbekistonda yaratilgan global dasturiy mahsulotlar va SaaS yechimlarni jahon bozoriga olib chiqish."
+    }
+   ],
+   "notes": "Arzon ishchi kuchi bilan uzoqqa borib bo'lmaydi, chunki AI va avtomatlashtirish BPO xizmatlarini qisqartirmoqda. Biz zudlik bilan KPO, ya'ni bilim talab qiladigan xizmatlarga va o'zimizning global IT-mahsulotlarimizni yaratishga o'tishimiz strategik zaruratdir."
+  },
+  {
+   "layout": "bento_cards",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Barqaror raqamli iqtisodiyot uchun infratuzilma, ta'lim va venchur kapitaliga sarmoyalarni oshirish zarur"
+    },
+    {
+     "type": "card",
+     "card_title": "Infratuzilmani modernizatsiya qilish",
+     "card_body": "5G tarmoqlarini kengaytirish va xalqaro internet kanallarini diversifikatsiya qilish orqali barqaror aloqani ta'minlash."
+    },
+    {
+     "type": "card",
+     "card_title": "Inson kapitalini rivojlantirish",
+     "card_body": "IT-ta'limni maktab dasturlariga chuqur integratsiya qilish va xorijiy mutaxassislarni (ekspatlarni) jalb qilish dasturlarini kuchaytirish."
+    },
+    {
+     "type": "card",
+     "card_title": "Venchur ekotizimini yaratish",
+     "card_body": "Mahalliy startaplar uchun qonunchilikni (Ingliz huquqi asosida) takomillashtirish va venchur fondlari uchun imtiyozlar berish (Isroil, Estoniya tajribasi)."
+    }
+   ],
+   "notes": "Tavsiyalarimiz aniq: birinchidan, internet sifatini tubdan yaxshilash; ikkinchidan, ta'lim sifatini xalqaro standartlarga moslashtirish; uchinchidan, startaplar uchun real venchur kapitali bozorini shakllantirish. Bu qadamlar o'sishni kafolatlaydi."
+  },
+  {
+   "layout": "closing",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "O'zbekistonning Markaziy Osiyodagi IT-xabga aylanishi davlat, biznes va ta'lim tizimining uzviy hamkorligiga bog'liq"
+    },
+    {
+     "type": "text",
+     "role": "body",
+     "text": "Davlat regulyatordan ko'ra sharoit yaratuvchi fasilitator bo'lishi, biznes esa innovatsiyalarga sarmoya kiritib, global bozorlarga dadil chiqishi lozim. Yakuniy maqsad: 2030-yilga borib O'zbekistonni mintaqaning eng jozibador raqamli yurisdiksiyasiga aylantirish va IT eksportini 5 milliard dollarga yetkazish."
+    }
+   ],
+   "notes": "Xulosa qilib aytganda, bizda barcha imkoniyatlar mavjud. Agar davlat, xususiy sektor va ta'lim tizimi birgalikda harakat qilsa, O'zbekiston haqiqatan ham Markaziy Osiyoning texnologik yuragiga aylanadi. E'tiboringiz uchun rahmat!"
+  }
+ ]
+}

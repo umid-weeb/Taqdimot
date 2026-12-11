@@ -1,0 +1,298 @@
+{
+ "title": "Kichik biznesni moliyalashtirish strategiyasi",
+ "slides": [
+  {
+   "layout": "title",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Kichik biznesni moliyalashtirish: Muammolar, tendensiyalar va strategik yechimlar"
+    },
+    {
+     "type": "text",
+     "role": "subtitle",
+     "text": "Taqdimot maqsadi va asosiy yo'nalishlar: An'anaviy bank to'siqlari va raqamli yechimlar"
+    },
+    {
+     "type": "text",
+     "role": "agenda",
+     "text": "Xulosa: Kichik biznesni moliyalashtirish bo'shlig'ini faqat raqamli innovatsiyalar va davlat-xususiy sheriklik orqali yopish mumkin\nKontekst: Kichik va o'rta biznes iqtisodiy o'sish va bandlikni ta'minlovchi asosiy drayver hisoblanadi\nMuammo: Kichik biznes subyektlari o'z o'sishini ta'minlash uchun yetarli moliyaviy resurslarga ega emas"
+    }
+   ],
+   "notes": "Assalomu alaykum. Bugun biz kichik biznesni moliyalashtirishdagi asosiy to'siqlar va ularni yengib o'tish strategiyalarini ko'rib chiqamiz."
+  },
+  {
+   "layout": "stat_grid",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Xulosa: Kichik biznesni moliyalashtirish bo'shlig'ini faqat raqamli innovatsiyalar va davlat-xususiy sheriklik orqali yopish mumkin"
+    },
+    {
+     "type": "stat",
+     "stat_val": "$5 Trln",
+     "stat_lbl": "Rivojlanayotgan davlatlarda KOB moliyalashtirish bo'shlig'i (Jahon banki)"
+    },
+    {
+     "type": "stat",
+     "stat_val": "Fintex",
+     "stat_lbl": "Muqobil moliya vositalari bozordagi bo'shliqni jadal to'ldirmoqda"
+    },
+    {
+     "type": "stat",
+     "stat_val": "Ekosistema",
+     "stat_lbl": "Banklar, davlat va texnologik kompaniyalar ishtirokidagi yagona yechim"
+    }
+   ],
+   "notes": "Ushbu taqdimotning asosiy xulosasi shuki, an'anaviy bank tizimi kichik biznes ehtiyojlarini to'liq qondira olmayapti. Bizga raqamli va integratsiyalashgan yondashuv kerak."
+  },
+  {
+   "layout": "bento_cards",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Kontekst: Kichik va o'rta biznes iqtisodiy o'sish va bandlikni ta'minlovchi asosiy drayver hisoblanadi"
+    },
+    {
+     "type": "card",
+     "card_title": "90% Korxonalar",
+     "card_body": "Jahon banki hisobotlariga ko'ra, KOBlar butun dunyo bo'ylab barcha korxonalarning qariyb 90 foizini tashkil qiladi."
+    },
+    {
+     "type": "card",
+     "card_title": ">50% Bandlik",
+     "card_body": "Yangi ish o'rinlarining mutlaq ko'p qismi kichik biznes hissasiga to'g'ri keladi va barqarorlikni ta'minlaydi."
+    },
+    {
+     "type": "card",
+     "card_title": "Iqtisodiy Diversifikatsiya",
+     "card_body": "Kichik biznes barqaror iqtisodiyotlarda YaIMning katta qismini tashkil etib, innovatsiyalarni jadallashtiradi."
+    }
+   ],
+   "notes": "Kichik biznes nafaqat iqtisodiyotning qon tomiri, balki ijtimoiy barqarorlikning ham asosidir. Biroq, ularning salohiyati moliyaviy cheklovlar tufayli to'liq ochilmagan."
+  },
+  {
+   "layout": "closing",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Muammo: Kichik biznes subyektlari o'z o'sishini ta'minlash uchun yetarli moliyaviy resurslarga ega emas"
+    },
+    {
+     "type": "text",
+     "role": "body",
+     "text": "Xalqaro moliya korporatsiyasi (IFC) ma'lumotlariga ko'ra, rasmiy KOBlarning 40% dan ortig'i tashqi moliyalashtirishga muhtoj, ammo unga ega emas. \n\nAsosiy to'siqlar:\n• Kredit olishdagi qat'iy talablar va murakkab byurokratiya\n• Kredit foiz stavkalarining yuqoriligi va rentabellikka mos kelmasligi\n• Qattiq garov ta'minotining talab qilinishi va mulk yetishmasligi\n\nBu ulkan moliyalashtirish bo'shlig'i tezkor va strategik yechimlarni talab etadi."
+    }
+   ],
+   "notes": "Bozorda ulkan 'moliyalashtirish bo'shlig'i' mavjud. Ko'plab istiqbolli korxonalar garov yo'qligi yoki kredit tarixi yo'qligi sababli banklardan rad javobini olmoqda."
+  },
+  {
+   "layout": "stat_grid",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "An'anaviy banklar kichik biznesni yuqori xavfli va past daromadli deb baholaydi"
+    },
+    {
+     "type": "stat",
+     "stat_val": "$100K = $1M",
+     "stat_lbl": "KOB va korporativ kreditlarni ko'rib chiqish operatsion xarajati deyarli bir xil"
+    },
+    {
+     "type": "stat",
+     "stat_val": "Yuqori xavf",
+     "stat_lbl": "Axborot asimmetriyasi va makroiqtisodiy tebranishlarga o'ta ta'sirchanlik"
+    }
+   ],
+   "notes": "Banklarni ayblash qiyin. Ularning biznes modeli xavflarni minimallashtirishga qaratilgan. Kichik biznesda esa moliyaviy shaffoflik ko'pincha past bo'ladi."
+  },
+  {
+   "layout": "comparison_table",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Fintex va muqobil moliya vositalari an'anaviy banklar o'rnini jadal egallamoqda"
+    },
+    {
+     "type": "table",
+     "columns": [
+      "Xususiyat",
+      "An'anaviy Banklar",
+      "Fintex va Neobanklar"
+     ],
+     "rows": [
+      [
+       "Kredit qarori",
+       "Uzoq muddatli, qog'ozbozlik",
+       "Tezkor, to'liq raqamli"
+      ],
+      [
+       "Ta'minot",
+       "Garov talab qilinadi",
+       "Garovsiz mikro-kreditlar"
+      ],
+      [
+       "Skoring tizimi",
+       "Kredit tarixi va hisobotlar",
+       "AI va muqobil ma'lumotlar"
+      ]
+     ]
+    }
+   ],
+   "notes": "Texnologiyalar o'yin qoidalarini o'zgartirmoqda. Fintex kompaniyalar an'anaviy kredit tarixiga emas, balki tranzaksiyalar oqimi va muqobil ma'lumotlarga qarab baho bermoqda."
+  },
+  {
+   "layout": "bento_cards",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Davlat kafolat fondlari va subsidiyalar orqali bozor kamchiliklarini yumshatadi"
+    },
+    {
+     "type": "card",
+     "card_title": "Kredit kafolat fondlari (CGS)",
+     "card_body": "Banklar uchun defolt xavfini o'z zimmasiga oladi. OECD ma'lumotiga ko'ra, inqiroz davrida asosiy qutqaruv vositasi bo'lgan."
+    },
+    {
+     "type": "card",
+     "card_title": "Maqsadli subsidiyalar",
+     "card_body": "Ustuvor sohalar uchun foiz stavkalarini pasaytirib, kreditlarni arzonlashtiradi va biznesni qo'llab-quvvatlaydi."
+    },
+    {
+     "type": "card",
+     "card_title": "Soliq imtiyozlari va grantlar",
+     "card_body": "Boshlang'ich (start-up) loyihalarni moliyalashtirish va bozorda innovatsiyalarni rag'batlantirish uchun keng qo'llaniladi."
+    }
+   ],
+   "notes": "Bozor o'zini o'zi tartibga sola olmagan joyda davlat aralashuvi zarur. Kafolat fondlari banklarning xavotirlarini kamaytirib, kreditlash hajmini oshiradi."
+  },
+  {
+   "layout": "flowchart",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Ochiq banking va avtomatlashtirish kreditlash jarayonini tubdan tezlashtiradi"
+    },
+    {
+     "type": "step",
+     "step_num": 1,
+     "step_title": "API va Ochiq Banking",
+     "step_desc": "Moliyaviy ma'lumotlarni turli muassasalar o'rtasida tezkor va xavfsiz almashish imkoniyati."
+    },
+    {
+     "type": "step",
+     "step_num": 2,
+     "step_title": "Biometrik Identifikatsiya (e-KYC)",
+     "step_desc": "Mijozni masofadan turib tasdiqlash, qog'ozbozlik va byurokratiyani qisqartirish."
+    },
+    {
+     "type": "step",
+     "step_num": 3,
+     "step_title": "Onlayn Qaror Qabul Qilish",
+     "step_desc": "Operatsion xarajatlarni 30-50% ga qisqartirgan holda (McKinsey), bir necha daqiqada kredit ajratish."
+    }
+   ],
+   "notes": "Ochiq banking tufayli kichik biznes o'z moliyaviy ma'lumotlarini turli kreditorlar bilan xavfsiz ulashishi mumkin. Bu raqobatni oshiradi va shartlarni yaxshilaydi."
+  },
+  {
+   "layout": "image_showcase",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Biznes egalarining moliyaviy savodxonligi moliyalashtirish muvaffaqiyatini 2 barobar oshiradi"
+    },
+    {
+     "type": "card",
+     "card_title": "Asosiy to'siqlar",
+     "card_body": "Kesh-flou boshqaruvini bilmaslik va shaxsiy hamda biznes mablag'larini aralashtirish kredit rad etilishining asosiy sabablaridir."
+    },
+    {
+     "type": "card",
+     "card_title": "Statistika va Yechim",
+     "card_body": "S&P Global FinLit ma'lumotlariga ko'ra, savodxon tadbirkorlar 2x ko'proq tashqi moliyalashtirish jalb qiladi. Talab tomonini tayyorlash va professional maslahat zarur."
+    }
+   ],
+   "notes": "Faqat taklifni, ya'ni kreditlarni oshirish yetarli emas. Talab tomonini ham tayyorlash kerak. Tadbirkorlar o'z moliyasini to'g'ri yuritishni o'rganishi shart."
+  },
+  {
+   "layout": "flowchart",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Banklar, Fintex va Davlat hamkorligida yagona moliyaviy ekosistema yaratish zarur"
+    },
+    {
+     "type": "step",
+     "step_num": 1,
+     "step_title": "Rol taqsimoti",
+     "step_desc": "Banklar arzon kapitalni, Fintex ilg'or texnologiyani, Davlat esa kafolatni taqdim etadi."
+    },
+    {
+     "type": "step",
+     "step_num": 2,
+     "step_title": "Milliy platforma",
+     "step_desc": "Kredit tarixi va muqobil ma'lumotlar almashinuvi uchun yagona tizim yaratish."
+    },
+    {
+     "type": "step",
+     "step_num": 3,
+     "step_title": "B2B integratsiya",
+     "step_desc": "Buxgalteriya, soliq va bank xizmatlarini bitta darchada birlashtirish (Singapur va Buyuk Britaniya tajribasi)."
+    }
+   ],
+   "notes": "Kelajak — hamkorlikda. Banklar va fintexlar bir-biriga raqobatchi emas, balki sherik bo'lishi kerak. Bu ekosistema kichik biznes uchun 'yagona darcha' vazifasini o'taydi."
+  },
+  {
+   "layout": "bento_cards",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Moliyalashtirish bo'shlig'ini yiliga 10-15% qisqartirish uchun 12 oylik amaliy qadamlar"
+    },
+    {
+     "type": "card",
+     "card_title": "Banklar uchun",
+     "card_body": "Kommunal to'lovlar va ijtimoiy tarmoqlardagi muqobil ma'lumotlarga asoslangan skoring modellarini joriy etish."
+    },
+    {
+     "type": "card",
+     "card_title": "Hukumat uchun",
+     "card_body": "Ochiq banking qonunchiligini qabul qilish va davlat kafolat fondlari qamrovini kengaytirish."
+    },
+    {
+     "type": "card",
+     "card_title": "Kichik biznes uchun",
+     "card_body": "Moliyaviy hisobotlarni to'liq raqamlashtirish va faoliyatni oqartirish orqali shaffoflikni ta'minlash."
+    }
+   ],
+   "notes": "Bu yerda biz aniq harakatlar rejasini ko'rib turibmiz. Har bir ishtirokchi o'z vazifasini bajarsagina, bozorda ijobiy siljish bo'ladi."
+  },
+  {
+   "layout": "closing",
+   "elements": [
+    {
+     "type": "text",
+     "role": "title",
+     "text": "Kichik biznesni moliyalashtirish barqaror iqtisodiy o'sish va innovatsiyalar poydevoridir"
+    },
+    {
+     "type": "text",
+     "role": "body",
+     "text": "Keng qamrovli moliyaviy inklyuzivlik qashshoqlikni qisqartirishning eng samarali yo'lidir. BMTning Barqaror Rivojlanish Maqsadlari (SDG 8 va 9) doirasida ushbu sohani qo'llab-quvvatlash butun iqtisodiyotga xizmat qiladi."
+    }
+   ],
+   "notes": "Xulosa qilib aytganda, kichik biznesga kiritilgan har bir so'm iqtisodiyotga karrasi bilan qaytadi. E'tiboringiz uchun rahmat, savollaringiz bo'lsa javob berishga tayyorman."
+  }
+ ]
+}
