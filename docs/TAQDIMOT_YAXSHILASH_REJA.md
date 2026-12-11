@@ -97,3 +97,19 @@ Qo'shimcha topilgan xato (tuzatildi): Professional formatter slaydlarni 4 tadan 
 Tekshiruv: Keynote'da render (`docs/taqdimot-tahlil/iter-01/`), `tests/test_prokit.py` (8 deck × 8 uslub, slayd chegarasidan chiqmaslik, kit xatosida klassikka qaytish). **PowerPoint'da hali ochib ko'rilmagan.**
 
 Keyingi iteratsiya uchun nomzodlar: kartalarda qisqa matn uchun yanada kattaroq shrift; o'rtadagi bo'lim ajratuvchi slaydlar; solishtirsa bo'ladigan raqamlardan native grafik; qolgan 5 uslubga o'z kompozitsiyasi.
+
+## 6. Holat — 2-iteratsiya (2026-12-11)
+
+6-bosqich bajarildi: Professional'ning 8 uslubidan har biri o'z ichki slayd kompozitsiyasiga ega (`bot/prokit.py`, `KIT_OF` har uslubni o'z kitiga bog'laydi).
+
+| Uslub | Ichki slaydlar grammatikasi |
+|---|---|
+| Shveytsariya grid | qalin qora chiziqlar, katta indeks raqami, qutisiz modul to'r, bitta modul aksent rangda; taqqoslash — qora/oq yarmlar |
+| Ilmiy jurnal | «2.» bo'lim raqami, «2.1» kichik bo'limlar, ko'rsatkichlar ilmiy jadval (booktabs) ko'rinishida, metod — doirali vertikal oqim |
+| Muzey katalogi | markazlashgan serif, rim raqamlari, qo'sh ramkali eksponat yorliqlari, bezak chiziq-nuqta |
+| Tabiiy materiallar | yumaloq yuzalar, doira-nishonlar, raqamlar doira ichida, to'yinib boruvchi bosqich kartalari |
+| Kinematik | kino kadri polosalari, plakat-panellar, markazlashgan katta raqamlar, kinolenta bosqichlar |
+
+Qo'shimcha: sarlavha + bitta qisqa jumladan iborat slayd endi «statement» (katta fikr + izoh), kichik yolg'iz satr emas.
+Tekshiruv: Keynote'da haqiqiy deck, stress-max va rasmli deck × 5 yangi uslub (`docs/taqdimot-tahlil/iter-02/`); karusel namunalari qayta yaratildi. PowerPoint'da hali ochib ko'rilmagan.
+Keyingi nomzodlar: solishtiriladigan raqamlardan native grafik; o'rtadagi bo'lim ajratuvchi slaydlar.
