@@ -2,6 +2,11 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from pathlib import Path
+
+# Repodagi shrift (OFL) — Docker python:slim image'da tizim shriftlari yo'q; busiz Pillow
+# mitti bitmap shriftga tushib, krosvord/infografika o'qib bo'lmas holga kelardi.
+_BUNDLED = Path(__file__).resolve().parent / "assets" / "fonts"
 
 _FONT_BASES = (
     "/System/Library/Fonts/Supplemental/",
@@ -22,7 +27,10 @@ def font(size: int, bold: bool = False):
                 return ImageFont.truetype(base + name, size)
             except OSError:
                 continue
-    return ImageFont.load_default()
+    try:
+        return ImageFont.truetype(str(_BUNDLED / ("FiraSans-SemiBold.ttf" if bold else "FiraSans-Regular.ttf")), size)
+    except OSError:
+        return ImageFont.load_default()
 
 
 def hex_rgb(c: str) -> tuple[int, int, int]:

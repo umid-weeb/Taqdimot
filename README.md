@@ -1,66 +1,108 @@
 # Buyurtma bot
 
-Buyurtmachi uchun alohida Telegram bot — OsonSlayd botining funksiyalari asosida,
-lekin o'z tokeni, o'z bazasi va o'z boshqaruvi bilan. **Sayt yo'q — faqat bot.**
+Telegram bot: taqdimotlar, akademik hujjatlar, quiz, krosvord va infografika.
+Saytsiz ishlaydi, faqat bot. Boshqaruv ham bot ichida (`/admin`).
+O'z tokeni, o'z bazasi bor, OsonSlayd'ga bog'liq emas.
 
-## Hozircha holat (2-yo'l tanlandi)
-Bot **shell**i tayyor va ishlaydi (test token `@chatboolt_bot` bilan tekshirildi):
-- `/start` → xush kelibsiz + menyu; kategoriyalar/funksiyalar bo'ylab harakat.
-- O'z bazasi (SQLite, standart): `users`, `settings`, `broadcasts`.
-- **Bot ichida admin** (faqat egasi, `/admin`): AI provayderlarni yoqish/o'chirish,
-  foydalanuvchilarni ko'rish, **reklama (broadcast)** yuborish.
-- `.env` da TEST token (git'ga tushmaydi). Oxirida buyurtmachiniki qo'yiladi.
+## Foydalanuvchi uchun bo'limlar
 
-**Quiz / Test** (buyurtmachining `1bot.py` kodidan ko'chirilgan, async) ishlaydi:
-- solo test, guruh test, test yuklash (.txt/.docx), `/mystats`;
-- majburiy kanal obunasi (admin yoqadi), telefon ulashish;
-- admin: foydalanuvchilar + qidirish, testlarni boshqarish, obuna kanallari, broadcast.
-- Token hech qayerda yozilmagan — faqat `.env`da (gitignored).
+| Bo'lim | Nima beradi | Standart narx |
+|---|---|---|
+| 🖥️ Taqdimot (Slayd) | `.pptx`, 26 ta dizayndan tanlov | 3 000 so'm |
+| 💼 Professional slayd | `.pptx`: AI art-direktor muqova, 8 uslub, har uslubning o'z ichki slaydlari | 5 000 so'm |
+| 🧊 3D taqdimot | `.pptx`, kanvas bo'ylab zoom (Morph) va 3D modellar; karusel videosi | 7 000 so'm |
+| 📑 Mustaqil ish, 🗒️ Referat, 📘 Kurs ishi, 🎓 Diplom ishi | `.docx`, OTM standarti: titul, mundarija, bob-bob hajm, haqiqiy manbalar | 7 000–10 000 so'm |
+| 📰 Maqola, 📌 Tezis | `.docx`, maqola uchun `.tex` ham | 10 000 / 4 000 so'm |
+| 🖊️ Insho / Essey | `.docx` | 8 000 so'm |
+| 🧩 Krosvord | PNG: bo'sh to'r (har javobning bosh harfi bilan), javoblar va savollar | 1 000 so'm |
+| 📊 Infografika | PNG | 2 000 so'm |
+| 🧠 Quiz / Test | Solo va guruh test, `.txt`/`.docx` dan test yuklash, `/mystats` | bepul |
+| 🗂️ Mening fayllarim, 🪙 Balans, 🎁 Bepul olish, ⚙️ Sozlamalar | Fayllar tarixi, balans, taklif havolasi (bonus), generatsiya tili | — |
 
-**Hali qolgan (keyingi bosqich):** slayd/hujjat/AI generatsiyasini ulash (OsonSlayd kodidan),
-to'lov/kreditlar.
+Narxlarni admin bot ichida o'zgartiradi (1 kredit = 1 so'm).
+
+## Admin panel (`/admin`, faqat adminlar)
+- 🤖 **AI provayderlar.** Gemini, DeepSeek, OpenAI, Groq va Anthropic'ni yoqib-o'chirish.
+  Biri ishlamasa, keyingisiga o'tiladi.
+- 💵 **Narxlar.** Har xizmat narxini o'zgartirish.
+- 👥 **Foydalanuvchilar.** Ro'yxat va qidirish. Balansni qo'lda to'ldirish
+  (to'lov tizimi ulanmagan: foydalanuvchi adminga yozadi).
+- 🗂️ **Testlarni boshqarish.** Quiz testini fayldan qo'shish, AI bilan yaratish yoki o'chirish.
+- 📣 **Majburiy obuna.** Quizdan oldin kanalga obunani tekshirish.
+- 🛡️ **Adminlar.** Qo'shimcha admin qo'shish.
+- 📨 **Reklama (broadcast).** Matn va havola tugmasi bilan xabarni hamma foydalanuvchiga yuborish (shablonlar bor).
 
 ## Ishga tushirish
+
+**Tavsiya: Docker.** Batafsil qadamlar [DEPLOY.md](DEPLOY.md) da.
 ```bash
-cd buyurtma
-cp .env.example .env          # tokenni va TELEGRAM_ADMIN_CHAT_ID ni qo'ying
+cp .env.example .env          # TELEGRAM_BOT_TOKEN, TELEGRAM_ADMIN_CHAT_ID, AI kalit(lar)
+docker compose up -d --build
+docker compose logs -f bot
+```
+
+**Docker'siz** (Python 3.12, `ffmpeg` 3D video uchun kerak):
+```bash
 pip install -r requirements.txt
-python run.py                 # long-polling
+python run.py
 ```
-Yoki bitta serverda, OsonSlayd yonida alohida:
-```bash
-cd buyurtma && docker compose up -d --build
-```
+
+### Buyurtmachi beradigan ma'lumotlar (`.env`)
+| O'zgaruvchi | Majburiy | Izoh |
+|---|---|---|
+| `TELEGRAM_BOT_TOKEN` | ha | @BotFather'dan |
+| `TELEGRAM_ADMIN_CHAT_ID` | ha | egasining Telegram id'si (@userinfobot); bir nechtasi vergul bilan |
+| `GEMINI_API_KEY` (va/yoki `DEEPSEEK_`, `OPENAI_`, `GROQ_`, `ANTHROPIC_`) | kamida bittasi | kalitsiz AI xizmatlari ishlamaydi (quiz ishlayveradi) |
+| `TOPUP_CONTACT` | tavsiya | balans to'ldirish uchun kimga yozish kerakligi (`@username`) |
+| `BRAND`, `WELCOME` | yo'q | bot nomi va salomlashish matni |
+| `UNSPLASH_ACCESS_KEY`, `PEXELS_API_KEY` | yo'q | slayd rasmlari; bo'lmasa Wikipedia/Commons |
+| `DATABASE_URL` | yo'q | Docker'da SQLite `data/` papkasida saqlanadi; Postgres ham ishlaydi |
+
+`.env` hech qachon git'ga qo'yilmaydi (`.gitignore` da).
+
+### Ma'lumotlar qayerda
+- **Baza:** `data/buyurtma.db` (Docker volume).
+- **Quiz'ga yuklangan testlar:** `tests/*.txt`, `tests/*.docx` (volume, git'ga tushmaydi).
+- **Zaxira:** shu ikkalasini nusxalang.
+
+## Tekshirilganlik holati (2026-12-11)
+
+| Nima | Qanday tekshirildi | Holat |
+|---|---|---|
+| Avtomatik testlar | `python -m pytest tests` | 109 ta, hammasi o'tadi |
+| Taqdimot: Oddiy, Pro (8 uslub), 3D | Keynote'da ochib ko'rildi; Pro generatsiya boshidan oxirigacha | ishlaydi |
+| Taqdimot PowerPoint'da | — | **tekshirilmagan** (PowerPoint mavjud emas edi) |
+| Hujjatlar, krosvord, infografika, quiz | Testlar va namuna fayllar | ishlaydi |
+| Bot polling (test token `@chatboolt_bot`) | macOS'da ishga tushirildi, xabarlarni qabul qiladi | ishlaydi |
+| Oxirgi o'zgarishlar Telegram'da qo'lda | — | **qisman** (oxirgi krosvord va quiz o'zgarishlari jonli sinalmagan) |
+| Docker image | Shriftlar repoga qo'shildi, `ffmpeg` Dockerfile'da | **build sinalmagan** (Docker bu mashinada yo'q) |
 
 ## Tuzilish
-- `run.py` — ishga tushirgich (polling).
-- `bot/config.py` — `.env` sozlamalari, ega(lar), provayder kalitlari.
-- `bot/db.py` — o'z bazasi (User, Setting, Broadcast).
-- `bot/tg.py` — Telegram API mijozi (429/flood'ni hurmat qiladi).
-- `bot/menu.py` — buyurtmachi menyusi (belgilangan funksiyalar).
-- `bot/admin.py` — provayder, foydalanuvchilar, broadcast.
-- `bot/handler.py` — update'larni yo'naltirish.
+- `run.py`: ishga tushirgich (long-polling).
+- `bot/config.py`: `.env` sozlamalari.
+- `bot/db.py`: baza.
+- `bot/handler.py`: update'larni yo'naltirish.
+- `bot/menu.py`: menyu.
+- `bot/admin.py`: admin panel.
+- `bot/pricing.py`: narxlar.
+- `bot/ai.py`: ko'p provayderli AI, avtomatik zaxira.
+- **Taqdimot:**
+  - `slides.py`: kontent;
+  - `pptx_build.py`, `pptx_v2.py`: chizish;
+  - `artdirect.py`, `procover.py`, `prokit.py`: Professional;
+  - `threed.py`, `canvas3d.py`: 3D;
+  - `bundles.py`, `design_bundles.json`: dizaynlar.
+- **Hujjatlar:**
+  - `docs.py`, `docx_fmt.py`, `titul.py`;
+  - `refs.py`: haqiqiy manbalar;
+  - `acta_tex.py`: maqola `.tex`.
+- `quiz.py`, `krosvord.py`, `infografika.py`, `gfx.py`: vositalar.
+- `tests/`: avtomatik testlar va namuna decklar.
+- `tools/deck_review/`: dizaynni ko'zdan kechirish skriptlari (ishlab chiquvchi uchun).
 
-## Buyurtmachi talablari (xabar + skrinshotlardan)
-1. OsonSlayd botidagi funksiyalar: Taqdimot/Slayd, 3D taqdimot, Professional slayd,
-   Mustaqil ish, Referat, Kurs ishi, Diplom ishi, Maqola, Tezis, Rasm (AI),
-   Quiz/Test, Krosvord, Infografika, Insho/Essey, O'qituvchilar uchun, Mening fayllarim,
-   Balans, Bepul olish, Sozlamalar.
-2. Admin boshqaruvi: **AI provayderlarni yoqish**, **foydalanuvchilarni ko'rish**,
-   **reklama (broadcast) yuborish**.
-3. Keyin: buyurtmachining ishlab turgan **quiz boti kodini** qo'shib birlashtirish.
-4. Hammasi bitta serverda ishlashi.
-
-## OsonSlayd bot arxitekturasi (manba)
-Bot alohida modul emas — backend ichiga chuqur singdirilgan:
-- `backend/bot.py` — alohida ishga tushirgich (ixtiyoriy).
-- `backend/app/services/telegram_poller.py` — long-polling (uvicorn ichida ham ishlaydi).
-- `backend/app/services/telegram_handler.py` (~1800 qator) — asosiy mantiq.
-- `backend/app/services/bot_menu.py` — rollar bo'yicha tugma menyulari.
-- `backend/app/services/telegram.py`, `telegram_auth.py` — API va login.
-- AI: `ai_client.py`, `providers.py`, `claude_provider.py`, `provider_watch.py` (ko'p provayderli).
-- Generatsiya: slayd/hujjat/assignment servislari — bot shularni chaqiradi.
-- Admin: hozir React web panel; bot ichida faqat egasi uchun (provayder yoqish, kvitansiya).
-
-**Reklama (broadcast) hali yo'q** — uni qurish kerak.
-**Bot-only admin** (saytsiz) — qurish kerak: AI provayder, foydalanuvchilar, broadcast.
+## Keyingi qadamlar (ixtiyoriy)
+- **To'lov tizimi.** Hozir balansni admin qo'lda to'ldiradi; Click yoki Payme ulanmagan.
+- **Quiz testlari.** Ularni `tests/` dan `data/quiz_tests/` ga ko'chirish (migratsiya bilan).
+- **Taqdimotlar.** Raqamli ko'rsatkichlardan diagramma va bo'lim ajratuvchi slaydlar qo'shish.
+- **Bitta jarayon cheklovi.** Bot bitta jarayonda ishlaydi, chunki quiz holati xotirada.
+  Bir vaqtda ikki nusxa ishga tushirilmasin.
