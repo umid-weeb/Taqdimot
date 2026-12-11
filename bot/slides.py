@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 
 from . import ai, images
 
@@ -58,11 +59,23 @@ _FORMATTER_SYS = (
 )
 
 
-def _formatter_user(title: str, lang: str, sections: list[dict]) -> str:
+def _position(start: int, count: int, total: int) -> str:
+    """Formatter bo'limlarni bo'laklab oladi; har bo'lak o'zini «butun taqdimot» deb o'ylamasin —
+    aks holda o'rtada ikkinchi muqova (title) va «Rahmat» (closing) slaydi chiqadi."""
+    first, last = start + 1, start + count
+    rules = [f"Bu bo'limlar butun taqdimotning {first}–{last}-slaydlari (jami {total} ta)."]
+    rules.append("title layout faqat 1-slayd uchun." if first == 1 else
+                 "Bu bo'lakda title (muqova) layout ISHLATMANG — muqova allaqachon bor.")
+    rules.append("closing faqat eng oxirgi slayd uchun." if last == total else
+                 "Bu bo'lakda closing layout va «e'tiboringiz uchun rahmat» ISHLATMANG — taqdimot davom etadi.")
+    return "POZITSIYA: " + " ".join(rules) + "\n"
+
+
+def _formatter_user(title: str, lang: str, sections: list[dict], position: str = "") -> str:
     import json as _j
     sect_json = _j.dumps(sections, ensure_ascii=False)
     return (
-        f"TAQDIMOT: {title}\nTIL: {lang}\n"
+        f"TAQDIMOT: {title}\nTIL: {lang}\n{position}"
         f"BO‘LIMLAR (shu tartibda, har biri 1 slayd):\n{sect_json}\n\n"
         "Har bo'lim uchun bitta slayd obyekti. JSON: "
         '{"slides": [{"layout": "<layout>", "elements": [<element>, ...]}]}\n\n'
@@ -138,11 +151,11 @@ _PRO_FORMATTER_SYS = (
 )
 
 
-def _pro_formatter_user(title: str, lang: str, sections: list[dict]) -> str:
+def _pro_formatter_user(title: str, lang: str, sections: list[dict], position: str = "") -> str:
     import json as _j
     sect_json = _j.dumps(sections, ensure_ascii=False)
     return (
-        f"TAQDIMOT: {title}\nTIL: {lang}\n"
+        f"TAQDIMOT: {title}\nTIL: {lang}\n{position}"
         f"BO‘LIMLAR (shu tartibda, har biri 1 slayd):\n{sect_json}\n\n"
         "Har bo'lim uchun bitta slayd obyekti. JSON: "
         '{"slides": [{"layout":"<layout>","elements":[<element>...],"notes":"<ma\'ruzachi izohi>"}]}\n\n'
@@ -241,6 +254,45 @@ def normalize_deck(raw: dict, title: str) -> dict:
             out["notes"] = notes
         slides_out.append(out)
     return {"title": title or raw.get("title") or "Taqdimot", "slides": slides_out}
+
+
+_THANKS_TITLE = re.compile(r"^\s*(e['ʼ‘’`]?tiboringiz uchun (katta )?rahmat|rahmat|спасибо( за внимание)?|thank you)\W*$",
+                          re.IGNORECASE)
+
+
+def fix_positions(deck: dict, sections: list[dict] | None = None) -> None:
+    """Himoya: muqova faqat 1-slayd, yakun faqat oxirgi. O'rtadagi «title» — mazmunli slayd
+    (subtitle tana matniga o'tadi), o'rtadagi «closing» — oddiy kontent slaydi; sarlavhasi
+    «Rahmat» bo'lsa, rejadagi shu bo'lim sarlavhasi (yoki matnning birinchi jumlasi) qo'yiladi."""
+    heads = [str((sec or {}).get("heading") or "").strip() for sec in (sections or [])]
+    slides_ = deck.get("slides") or []
+    last = len(slides_) - 1
+    for i, sl in enumerate(slides_):
+        if 0 < i < last and sl["layout"] == "title":
+            sl["layout"] = "bento_cards"
+            for e in sl["elements"]:
+                if e.get("type") == "text" and e.get("role") in ("subtitle", "agenda"):
+                    e["role"] = "body"
+        elif i < last and sl["layout"] == "closing":
+            sl["layout"] = "bento_cards"
+            texts = [e for e in sl["elements"] if e.get("type") == "text"]
+            head = next((e for e in texts if e.get("role") == "title"), None)
+            body = next((e for e in texts if e.get("role") == "body" and e.get("text")), None)
+            if head and _THANKS_TITLE.match(head.get("text", "")):
+                planned = heads[i] if len(heads) == len(slides_) and not _THANKS_TITLE.match(heads[i] or "x") else ""
+                if planned:
+                    head["text"] = planned[:300]
+                elif body and ". " in body["text"]:
+                    first, _, rest = body["text"].partition(". ")
+                    head["text"] = first.rstrip(".")[:160]
+                    body["text"] = rest.strip()
+                elif body:
+                    head["text"], body["text"] = body["text"][:300], ""
+                    sl["elements"].remove(body)
+                else:
+                    sl["elements"].remove(head)
+        elif i == last and sl["layout"] == "title" and i > 0:
+            sl["layout"] = "closing"
 
 
 # --------------------------- rasm boyitish ---------------------------
@@ -359,7 +411,8 @@ async def generate(topic: str, *, slide_count: int = 8, language: str = "o'zbek"
     all_slides: list[dict] = []
     for i in range(0, len(sections), batch):
         chunk = sections[i:i + batch]
-        res = await ai.complete(formatter_sys, formatter_fn(title, language, chunk),
+        res = await ai.complete(formatter_sys, formatter_fn(title, language, chunk,
+                                                            _position(i, len(chunk), len(sections))),
                                 json_mode=True, temperature=0.6 if pro else 0.7,
                                 max_tokens=6144 if pro else 4096, pro=pro)
         all_slides.extend(_as_list(res.get("slides")))
@@ -367,6 +420,7 @@ async def generate(topic: str, *, slide_count: int = 8, language: str = "o'zbek"
     deck = normalize_deck({"slides": all_slides, "title": title}, title)
     if not deck["slides"]:
         raise ai.AIError("Slaydlar yaratilmadi, qayta urinib ko'ring.")
+    fix_positions(deck, sections)
 
     # pro: ma'ruzachi izohi bo'lmagan slaydlarga rejadagi speaker_notes ni ulaymiz
     if pro:

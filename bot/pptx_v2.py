@@ -48,9 +48,12 @@ SANS = MONO = "Arial"
 DISPLAY = "@display"
 
 LABELS = {
-    "uz": {"source": "Manba", "estimate": "taxminiy ma'lumot", "slides": "slayd"},
-    "ru": {"source": "Источник", "estimate": "оценочные данные", "slides": "слайдов"},
-    "en": {"source": "Source", "estimate": "estimate", "slides": "slides"},
+    "uz": {"source": "Manba", "estimate": "taxminiy ma'lumot", "slides": "slayd",
+           "thanks": "E'tiboringiz uchun rahmat!", "questions": "Savollaringiz bo'lsa, marhamat"},
+    "ru": {"source": "Источник", "estimate": "оценочные данные", "slides": "слайдов",
+           "thanks": "Спасибо за внимание!", "questions": "Готов ответить на вопросы"},
+    "en": {"source": "Source", "estimate": "estimate", "slides": "slides",
+           "thanks": "Thank you!", "questions": "Questions are welcome"},
 }
 
 
@@ -100,6 +103,9 @@ class Theme:
         self.header = d.get("header", "index")
         self.card_style = d.get("card", "soft")
         self.ink = d.get("ink", "none")
+        # Professional: art-direktor uslubining ichki slayd kompozitsiyasi (bot/prokit.py). Statik
+        # (Oddiy) va 3D dizaynlarida yo'q — ular klassik layoutlarda qoladi.
+        self.kit = d.get("kit", "")
         self.bg, self.fg, self.accent = _hex(pal["bg"]), _hex(pal["fg"]), _hex(pal["accent"])
         self.card, self.muted = _hex(pal.get("card_bg", "16182E")), _hex(pal.get("muted", "94A3B8"))
         self.light = _is_light(self.bg)
@@ -817,6 +823,7 @@ def side_notes(c: Canvas, p: dict, x, y, w, h, max_n: int) -> None:
 
 
 def cards_grid(c: Canvas, cards: List[dict], x=PAD_X, y=BODY_Y, w=BODY_W, h=BODY_H) -> None:
+    """Kartalar: shrift va karta balandligi kontentga qarab — bo'sh quti ham, toshgan matn ham yo'q."""
     lst = cards[:6]
     n = len(lst)
     if not n:
@@ -824,9 +831,19 @@ def cards_grid(c: Canvas, cards: List[dict], x=PAD_X, y=BODY_Y, w=BODY_W, h=BODY
     cols = n if n <= 2 else (2 if n == 4 else 3)
     rows = (n + cols - 1) // cols
     gap = 20
-    # "Ko'p" text: cards use the whole body height and a step smaller type, so nothing spills.
-    long = max((len(cd["body"]) for cd in lst), default=0) > 150
-    cw, ch = (w - gap * (cols - 1)) / cols, min(h if long else 260, (h - gap * (rows - 1)) / rows)
+    cw = (w - gap * (cols - 1)) / cols
+    avail = (h - gap * (rows - 1)) / rows
+    inner = cw - 56
+    ts = 28 if n <= 3 else 24 if n <= 4 else 21
+    top = 64 if c.t.card_style == "numbered" else 50      # aksent belgisi / raqam ostidan
+    # uzun karta sarlavhasi (60 belgigacha) 2 qatorga sig'masa shrift kichrayadi — kesilmaydi
+    ts = fit([cd["title"] for cd in lst], inner, (3 if n <= 3 else 2) * ts * 1.2, ts, 17, em=EM_BOLD, spacing=1.0)
+    t_h = max(text_h(cd["title"], inner, ts, em=EM_BOLD, spacing=1.0) for cd in lst)
+    body_room = avail - top - t_h - 12 - 26
+    # matn hech qachon sarlavhadan katta bo'lmaydi (ierarxiya)
+    bs = fit([cd["body"] for cd in lst], inner, body_room, min(24 if n <= 3 else 21 if n <= 4 else 18, ts - 3), 13)
+    need = top + t_h + 12 + max(text_h(cd["body"], inner, bs) for cd in lst) + 30
+    ch = max(min(avail, need), 150)
     oy = y + (h - (ch * rows + gap * (rows - 1))) / 2
     for i, cd in enumerate(lst):
         cx, cy = x + (i % cols) * (cw + gap), oy + (i // cols) * (ch + gap)
@@ -846,12 +863,12 @@ def cards_grid(c: Canvas, cards: List[dict], x=PAD_X, y=BODY_Y, w=BODY_W, h=BODY
             c.text(cx, cy + 14, 120, 40, f"{i + 1:02d}", 34, c.t.accent, font=DISPLAY, bold=True)
         else:
             c.bar(cx + 28, cy + 26, 32, 4, c.t.accent)
-        ty = cy + 50
+        ty = cy + top
         if cd["title"]:
-            c.text(cx + 28, ty, cw - 56, 64, cd["title"], 24 if n <= 4 else 21, c.t.fg, font=DISPLAY, bold=True)
-            ty += 40 if len(cd["title"]) < 26 else 66
+            c.text(cx + 28, ty, inner, t_h + 6, cd["title"], ts, c.t.fg, font=DISPLAY, bold=True, spacing=1.0)
+            ty += t_h + 12
         if cd["body"]:
-            c.text(cx + 28, ty, cw - 56, cy + ch - ty - 20, cd["body"], (16 if long else 18) if n <= 4 else (14 if long else 16), c.t.muted, spacing=1.15)
+            c.text(cx + 28, ty, inner, cy + ch - ty - 16, cd["body"], bs, c.t.muted, spacing=1.15)
 
 
 def bullets(c: Canvas, items: List[str], x=PAD_X, y=BODY_Y, w=BODY_W, h=BODY_H, size=24) -> None:
@@ -999,7 +1016,13 @@ def flow(c: Canvas, steps: List[dict]) -> None:
     n = len(lst)
     gap = 20
     w = (BODY_W - gap * (n - 1)) / n
-    top = BODY_Y + 40
+    inner = w - 40
+    ts = fit([st["title"] for st in lst], inner, 3 * 22 * 1.2, 22 if n <= 3 else 20, 13, em=EM_BOLD, spacing=1.0)
+    t_h = max(text_h(st["title"], inner, ts, em=EM_BOLD, spacing=1.0) for st in lst)
+    room = BODY_H - 78 - 22 - t_h - 14 - 24
+    ds = fit([st["desc"] for st in lst], inner, room, 19 if n <= 3 else 17, 12)
+    card_h = max(90, min(BODY_H - 78, 22 + t_h + 14 + max(text_h(st["desc"], inner, ds) for st in lst) + 26))
+    top = BODY_Y + max(0, (BODY_H - 78 - card_h) / 2)
     c.line(PAD_X + w / 2, top + 28, PAD_X + BODY_W - w / 2, top + 28, c.t.accent, 1.5, dash=True)
     for i, st in enumerate(lst):
         x = PAD_X + i * (w + gap)
@@ -1007,25 +1030,30 @@ def flow(c: Canvas, steps: List[dict]) -> None:
         circle.line.width = Pt(2)
         c.text(x + w / 2 - 28, top, 56, 56, f"{st['num']:02d}", 22, c.t.accent, font=MONO, bold=True,
                align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
-        c.card(x, top + 78, w, 230)
-        c.text(x + 20, top + 100, w - 40, 56, st["title"], 21, c.t.fg, font=DISPLAY, bold=True)
+        c.card(x, top + 78, w, card_h)
+        c.text(x + 20, top + 100, inner, t_h + 6, st["title"], ts, c.t.fg, font=DISPLAY, bold=True, spacing=1.0)
         if st["desc"]:
-            c.text(x + 20, top + 160, w - 40, 140, st["desc"], 16, c.t.muted, spacing=1.15)
+            c.text(x + 20, top + 100 + t_h + 14, inner, card_h - t_h - 50, st["desc"], ds, c.t.muted, spacing=1.15)
 
 
 def stat_grid(c: Canvas, stats: List[dict]) -> None:
     lst = stats[:4]
     n = len(lst)
     gap = 20
-    w = (BODY_W - gap * (n - 1)) / n
+    w = min((BODY_W - gap * (n - 1)) / n, 520)        # bitta-ikkita raqam butun kenglikka cho'zilmaydi
+    x0 = PAD_X + (BODY_W - (w * n + gap * (n - 1))) / 2
+    inner = w - 56
     longest = max(len(s["val"]) for s in lst)
-    size = min(84 if n <= 2 else 68 if n == 3 else 56, int((w - 56) / (0.6 * max(1, longest))))
-    top, h = BODY_Y + 50, 300
+    size = min(96 if n == 1 else 84 if n == 2 else 68 if n == 3 else 56, int(inner / (0.6 * max(1, longest))))
+    ls = fit([s["lbl"] for s in lst], inner, 120, 22 if n <= 3 else 19, 14)
+    lbl_h = max(text_h(s["lbl"], inner, ls) for s in lst)
+    h = 40 + size * 1.25 + 18 + lbl_h + 40
+    top = BODY_Y + max(0, (BODY_H - h) / 2 - 10)
     for i, s in enumerate(lst):
-        x = PAD_X + i * (w + gap)
+        x = x0 + i * (w + gap)
         c.card(x, top, w, h)
-        c.text(x + 28, top + 36, w - 56, size * 1.3, s["val"], size, c.t.accent, font=MONO, bold=True)
-        c.text(x + 28, top + 60 + size * 1.3, w - 56, 90, s["lbl"], 18, c.t.fg, spacing=1.15)
+        c.text(x + 28, top + 36, inner, size * 1.3, s["val"], size, c.t.accent, font=MONO, bold=True)
+        c.text(x + 28, top + 40 + size * 1.25 + 18, inner, lbl_h + 10, s["lbl"], ls, c.t.fg, spacing=1.15)
 
 
 def _est_lines(text: str, w: float, size: float, em: float) -> int:
@@ -1041,6 +1069,26 @@ def _est_lines(text: str, w: float, size: float, em: float) -> int:
     return lines
 
 
+# Arial'ning o'rtacha belgi kengligi (shrift o'lchamiga nisbatan): oddiy matn ~0.5, qalin sarlavha ~0.56.
+# Keynote render bilan tekshirilgan (tools/deck_review); biroz zaxira bilan — toshib chiqmasin.
+EM_BODY, EM_BOLD = 0.52, 0.58
+
+
+def text_h(text: str, w: float, size: float, *, em: float = EM_BODY, spacing: float = 1.15) -> float:
+    """Matn bloki balandligi (px): qatorlar × qator balandligi."""
+    return _est_lines(text, w, size, em) * size * 1.2 * spacing if text else 0.0
+
+
+def fit(texts, w: float, h: float, size: float, min_size: float, *, em: float = EM_BODY,
+        spacing: float = 1.15) -> float:
+    """Hamma matn (bitta o'lcham bilan) h ga sig'adigan eng katta shrift — bir xil kartalar bir xil o'lchamda."""
+    texts = [t for t in (texts if isinstance(texts, (list, tuple)) else [texts]) if t]
+    s = size
+    while s > min_size and any(text_h(t, w, s, em=em, spacing=spacing) > h for t in texts):
+        s -= 1
+    return s
+
+
 def two_column(c: Canvas, cards: List[dict]) -> None:
     left = [cd for cd in cards if cd.get("column") != "right"][:3]
     right = [cd for cd in cards if cd.get("column") == "right"][:3]
@@ -1048,24 +1096,40 @@ def two_column(c: Canvas, cards: List[dict]) -> None:
         half = (len(left) + 1) // 2
         left, right = left[:half], left[half:]
     w = (BODY_W - 80) / 2
+    inner = w - 64
+    items = left + right
+    per = max(len(left), len(right), 1)
+    room = (BODY_H - 56) / per
+    t_hs = {id(cd): min(2, _est_lines(cd["title"], inner, 23, EM_BOLD)) * 30 if cd["title"] else 0 for cd in items}
+    bs = fit([cd["body"] for cd in items], inner, room - max(t_hs.values(), default=0) - 30, 21, 12)
+
+    def item_h(cd):
+        return t_hs[id(cd)] + (8 + text_h(cd["body"], inner, bs) if cd["body"] else 0)
+
+    def cols_h():
+        return [sum(item_h(cd) for cd in lst) + 28 * max(0, len(lst) - 1) for lst in (left, right)]
+
+    while bs > 12 and max(cols_h()) + 64 > BODY_H:   # ustun to'liq sig'sin (bir nechta karta bo'lsa)
+        bs -= 1
+    col_h = cols_h()
+    card_h = min(BODY_H, max(col_h) + 64)
+    top = BODY_Y + (BODY_H - card_h) / 2
     for k, (lst, tone) in enumerate(((left, c.t.accent), (right, c.t.muted))):
         x = PAD_X + k * (w + 80)
-        c.card(x, BODY_Y, w, BODY_H)
-        c.bar(x, BODY_Y, w, 3, tone)
-        slot = (BODY_H - 56) / max(1, len(lst))
-        for i, cd in enumerate(lst):
-            y = BODY_Y + 28 + i * slot
-            head = 0
+        c.card(x, top, w, card_h)
+        c.bar(x, top, w, 3, tone)
+        y = top + 32
+        for cd in lst:
+            head = t_hs[id(cd)]
             if cd["title"]:
-                # uzun sarlavha 2 qatorga o'tadi — matn uning ostidan boshlanadi (ustma-ust tushmaydi)
-                n = min(2, _est_lines(cd["title"], w - 64, 23, 0.56))
-                head = 30 * n
-                c.text(x + 32, y, w - 64, head + 4, cd["title"], 23, c.t.fg, font=DISPLAY, bold=True, spacing=0.95)
+                c.text(x + 32, y, inner, head + 4, cd["title"], 23, c.t.fg, font=DISPLAY, bold=True, spacing=0.95)
             if cd["body"]:
-                c.text(x + 32, y + head + 8, w - 64, slot - head - 14, cd["body"], 18, c.t.muted, spacing=1.15)
-    pill = c.rect(W / 2 - 26, BODY_Y + BODY_H / 2 - 18, 52, 36, c.t.bg, c.t.border, shape=MSO_SHAPE.ROUNDED_RECTANGLE)
+                bh = text_h(cd["body"], inner, bs)
+                c.text(x + 32, y + head + 8, inner, bh + 8, cd["body"], bs, c.t.muted, spacing=1.15)
+            y += item_h(cd) + 28
+    pill = c.rect(W / 2 - 26, top + card_h / 2 - 18, 52, 36, c.t.bg, c.t.border, shape=MSO_SHAPE.ROUNDED_RECTANGLE)
     pill.adjustments[0] = 0.5
-    c.text(W / 2 - 26, BODY_Y + BODY_H / 2 - 18, 52, 36, "vs", 15, c.t.muted, font=MONO, bold=True,
+    c.text(W / 2 - 26, top + card_h / 2 - 18, 52, 36, "vs", 15, c.t.muted, font=MONO, bold=True,
            align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
 
 
@@ -1305,37 +1369,116 @@ def hero_slide(c: Canvas, p: dict) -> bool:
     return True
 
 
+_GENERIC_QUOTE_TITLES = {"iqtibos", "sitata", "quote", "цитата", "fikr", "hikmatli soz", "hikmatli so'z"}
+
+
 def quote_slide(c: Canvas, p: dict) -> None:
     q = p["quote"]
     img = p["images"][0] if p["images"] else None
-    tw = 700 if img else BODY_W - 48
-    c.text(PAD_X + 24, 150, tw, 24, p["title"].upper(), 15, c.t.muted, bold=True)
-    c.text(PAD_X + 24, 190, 80, 80, "“", 96, c.t.accent, font=DISPLAY, bold=True)
-    c.text(PAD_X + 24, 270, tw, 250, q["text"], 34, c.t.fg, font=DISPLAY, spacing=1.15)
+    tw = 700 if img else BODY_W - 160
+    qs = fit(q["text"], tw, 300, 40 if len(q["text"]) < 120 else 34, 22, spacing=1.15)
+    qh = text_h(q["text"], tw, qs)
     who = q["author"] + (f", {q['role']}" if q["role"] else "")
+    label = p["title"] if p["title"].strip().lower().strip(".:") not in _GENERIC_QUOTE_TITLES else ""
+    block = (40 if label else 0) + 90 + qh + (56 if who.strip() else 0)
+    y = max(PAD_TOP + 30, (H - block) / 2 - 10)
+    x = PAD_X + 24 if img else PAD_X + 80
+    if label:
+        c.text(x, y, tw, 24, label, 16, c.t.muted, bold=True)
+        y += 40
+    c.text(x, y, 80, 80, "“", 110, c.t.accent, font=DISPLAY, bold=True)
+    y += 90
+    c.text(x, y, tw, qh + 12, q["text"], qs, c.t.fg, font=DISPLAY, spacing=1.15)
+    y += qh + 24
     if who.strip():
-        c.text(PAD_X + 24, 540, tw, 30, f"— {who}", 20, c.t.accent, bold=True)
+        c.bar(x, y + 14, 32, 2, c.t.accent)
+        c.text(x + 46, y, tw - 46, 30, who, 20, c.t.accent, bold=True)
     if img:
         c.picture(img["url"], 828, 100, 380, 520, cover=True)
 
 
-def closing_slide(c: Canvas, p: dict) -> None:
-    c.bar(PAD_X + 24, 220, 64, 4, c.t.accent)
+_THANKS = re.compile(r"\s*(e['ʼ‘’`]?tiboringiz uchun (katta )?rahmat|спасибо за внимание|thank you( for your attention)?)[!.]*\s*$",
+                     re.IGNORECASE)
+
+
+def closing_slide(c: Canvas, p: dict, last: bool = True) -> None:
+    """Xulosa: sarlavha chapda, nuqtalar o'ngda. Oxirgi slaydda — «Rahmat / savollar» bloki
+    (o'rtadagi «xulosa» uslubidagi slaydda yo'q)."""
+    t = c.t
     size = 52 if len(p["title"]) > 40 else 64
-    c.text(PAD_X + 24, 250, 520, 300, p["title"], size, c.t.fg, font=DISPLAY, bold=True, spacing=0.95)
-    points = [x for x in ([" — ".join(x for x in (cd["title"], cd["body"]) if x) for cd in p["cards"]] + p["texts"]) if x][:4]
+    th = _est_lines(p["title"], 520, size, EM_BOLD) * size * 1.0
+    ty = max(PAD_TOP + 40, 300 - th / 2)
+    c.bar(PAD_X + 24, ty - 30, 64, 4, t.accent)
+    c.text(PAD_X + 24, ty, 520, th + 10, p["title"], size, t.fg, font=DISPLAY, bold=True, spacing=0.95)
+    # chap pastki burchak bo'sh qolmasin: auditoriyaga murojaat (ma'ruzachi shu yerda to'xtaydi)
+    if last:
+        c.bar(PAD_X + 24, H - PAD_BOTTOM - 112, 520, 1, t.border)
+        c.text(PAD_X + 24, H - PAD_BOTTOM - 92, 520, 32, c.l.get("thanks", ""), 24, t.fg, font=DISPLAY, bold=True)
+        c.text(PAD_X + 24, H - PAD_BOTTOM - 54, 520, 26, c.l.get("questions", ""), 17, t.muted)
+    points = [x for x in ([" — ".join(x for x in (cd["title"], cd["body"]) if x) for cd in p["cards"]] + p["texts"]) if x]
+    if last:  # «Rahmat» chap pastda turibdi — matn ichida takrorlanmasin
+        points = [_THANKS.sub("", x).strip() for x in points]
+    points = [x for x in points if x and not re.fullmatch(r"(rahmat|e'tiboringiz uchun rahmat|спасибо.*|thank you.*)[!. ]*",
+                                                          x.strip().lower())][:4]
     x0, w0 = 700, W - 700 - PAD_X - 24
-    if 0 < len(points) <= 2:
-        # «statement»: bitta-ikkita fikr — ro'yxat emas, sarlavha bilan bir balandlikdagi o'qiladigan paragraf
-        sizes = [22 if len(t) < 260 else 19 for t in points]
-        hs = [_est_lines(t, w0 - 28, sz, 0.5) * sz * 1.32 for t, sz in zip(points, sizes)]
-        y = max(PAD_TOP + 24, 250 + 150 - (sum(hs) + 36 * (len(hs) - 1)) / 2)
-        for t, sz, hh in zip(points, sizes, hs):
-            c.bar(x0, y + 4, 3, hh - 6, c.t.accent)
-            c.text(x0 + 28, y, w0 - 28, hh + 8, t, sz, c.t.fg, spacing=1.2)
-            y += hh + 36
+    if not points:
         return
-    bullets(c, points, x=x0, y=PAD_TOP + 24, w=w0, h=H - PAD_TOP - PAD_BOTTOM - 48, size=22)
+    sz = fit(points, w0 - 28, (H - PAD_TOP - PAD_BOTTOM - 80) / len(points) - 30, 24 if len(points) <= 2 else 21, 15,
+             spacing=1.2)
+    hs = [text_h(x, w0 - 28, sz, spacing=1.2) for x in points]
+    gap = 30
+    y = max(PAD_TOP + 24, (H - (sum(hs) + gap * (len(hs) - 1))) / 2)
+    for x, hh in zip(points, hs):
+        c.bar(x0, y + 4, 3, hh - 6, t.accent)
+        c.text(x0 + 28, y, w0 - 28, hh + 8, x, sz, t.fg, spacing=1.2)
+        y += hh + gap
+
+
+def content_body(c: Canvas, layout: str, p: dict) -> None:
+    """Sarlavha ostidagi tana — klassik layoutlar (Oddiy dizaynlar va kitda o'z varianti yo'q turlar)."""
+    if layout == "chart_focus" and p["charts"]:
+        side = bool(p["cards"] or p["texts"])
+        cw = round(BODY_W * 0.64) if side else BODY_W
+        chart_block(c, p["charts"][0], PAD_X, BODY_Y, cw, BODY_H)
+        if side:
+            side_notes(c, p, PAD_X + cw + 48, BODY_Y, BODY_W - cw - 48, BODY_H, 2)
+    elif layout == "timeline" and len(p["events"]) >= 2:
+        timeline(c, p["events"])
+    elif layout == "comparison_table" and p["table"]:
+        table(c, p["table"])
+    elif layout == "flowchart" and len(p["steps"]) >= 2:
+        flow(c, p["steps"])
+    elif layout == "stat_grid" and p["stats"]:
+        stat_grid(c, p["stats"])
+    elif layout == "two_column" and p["cards"]:
+        two_column(c, p["cards"])
+    elif layout == "image_showcase":
+        image_with_notes(c, p)
+    elif layout == "matrix" and len(p["quadrants"]) >= 3:
+        matrix(c, p["quadrants"])
+    elif layout == "pyramid" and p["cards"]:
+        pyramid(c, p["subtitle"], p["cards"])
+    elif p["cards"]:
+        cards_grid(c, p["cards"])
+    elif p["stats"]:
+        stat_grid(c, p["stats"])
+    else:
+        bullets(c, p["texts"])
+
+
+def _kit_slide(c: Canvas, layout: str, p: dict, idx: int, total: int, deck_title: str) -> bool:
+    """Professional kit chizadi; xato bo'lsa qo'shilgan shakllar olib tashlanadi va klassik layout
+    ishlaydi — mijoz yarim chizilgan slayd olmaydi."""
+    tree = c.slide.shapes._spTree
+    mark = len(tree)
+    try:
+        from . import prokit
+        return prokit.draw(c, layout, p, idx, total, deck_title)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("pro kit %s slayd %d (%s) — klassikka qaytildi: %s", c.t.kit, idx + 1, layout, exc)
+        for el in list(tree)[mark:]:
+            tree.remove(el)
+        return False
 
 
 def fetch_image(url: str) -> Optional[bytes]:
@@ -1447,46 +1590,23 @@ def build(deck: dict, palette: Dict[str, str], language: str = "uz", display_fon
                 pass
             _frame(slide, theme)
         c = Canvas(slide, theme, images, labels)
+        if theme.kit and _kit_slide(c, layout, p, idx, total, deck_title):
+            if raw.get("notes"):
+                slide.notes_slide.notes_text_frame.text = str(raw["notes"])[:8000]
+            continue
         try:
             if layout == "hero_image" and hero_slide(c, p):
                 pass
             elif layout in ("title", "hero_image"):
                 title_slide(c, p, total)
             elif layout == "closing":
-                closing_slide(c, p)
+                closing_slide(c, p, last=idx == total - 1)
             elif layout == "quote":
                 quote_slide(c, p)
                 footer(c, idx, total, deck_title)
             else:
                 header(c, p, idx, layout)
-                if layout == "chart_focus":
-                    side = bool(p["cards"] or p["texts"])
-                    cw = round(BODY_W * 0.64) if side else BODY_W
-                    chart_block(c, p["charts"][0], PAD_X, BODY_Y, cw, BODY_H)
-                    if side:
-                        side_notes(c, p, PAD_X + cw + 48, BODY_Y, BODY_W - cw - 48, BODY_H, 2)
-                elif layout == "timeline":
-                    timeline(c, p["events"])
-                elif layout == "comparison_table":
-                    table(c, p["table"])
-                elif layout == "flowchart":
-                    flow(c, p["steps"])
-                elif layout == "stat_grid":
-                    stat_grid(c, p["stats"])
-                elif layout == "two_column":
-                    two_column(c, p["cards"])
-                elif layout == "image_showcase":
-                    image_with_notes(c, p)
-                elif layout == "matrix":
-                    matrix(c, p["quadrants"])
-                elif layout == "pyramid":
-                    pyramid(c, p["subtitle"], p["cards"])
-                elif p["cards"]:
-                    cards_grid(c, p["cards"])
-                elif p["stats"]:
-                    stat_grid(c, p["stats"])
-                else:
-                    bullets(c, p["texts"])
+                content_body(c, layout, p)
                 footer(c, idx, total, deck_title)
         except Exception as exc:  # noqa: BLE001 — one bad slide must not lose the deck
             log.warning("pptx slide %d (%s) degraded: %s", idx + 1, layout, exc)

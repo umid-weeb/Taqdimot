@@ -475,9 +475,11 @@ async def _send_design_3d(tg: Telegram, chat_id: str, idx: int, message_id: int 
         log.warning("3D animatsiya yuborilmadi: %s", res.get("description"))
 
 
-# AI art-direktor ishlatadigan tariflar (egasi qarori 2026-12-09: oddiy taqdimot ham — 3-yo'l).
-# 3D o'z 26 ta dizayni va 3D sahnalari bilan qoladi (canvas3d shu dizaynlarga bog'langan).
-_ARTDIRECT_KEYS = ("slides:taqdimot", "slides:pro")
+# AI art-direktor faqat Professional tarifda (egasi qarori 2026-12-11, docs/TAQDIMOT_YAXSHILASH_REJA.md
+# 2-yo'l): buyurtmachi «Oddiy va Professionalda bir xil dizaynlar» dedi. Oddiy taqdimot yana 26 ta
+# statik dizayndan (mavzuga mos avtomatik yoki o'zi tanlaydi); Professional — 8 uslub + o'z ichki
+# slayd kompozitsiyalari (bot/prokit.py). 3D o'z 26 ta dizayni va 3D sahnalari bilan qoladi.
+_ARTDIRECT_KEYS = ("slides:pro",)
 
 
 def _is_pro(chat_id: str) -> bool:
@@ -501,6 +503,7 @@ def _direction_keyboard(idx: int) -> dict:
 def _direction_caption(idx: int) -> str:
     d = artdirect.DIRECTIONS[idx]
     return (f"🎨 <b>{d.name}</b>  ·  {idx + 1}/{len(artdirect.DIRECTIONS)}\n<i>{d.tagline}</i>\n\n"
+            "Rasmda: muqova va shu uslubdagi ichki slaydlar (kartalar, raqamlar, bosqichlar).\n"
             "Bu — uslub (kompozitsiya va tipografika). Ranglarni AI art-direktor <b>aynan sizning "
             "mavzuingizga</b> moslab tanlaydi, muqovaga mavzuga oid haqiqiy rasm qo'yiladi — shuning "
             "uchun har bir taqdimot takrorlanmas chiqadi.\n\n"
@@ -608,8 +611,7 @@ async def _run_generation(tg: Telegram, chat_id: str, raw: str) -> None:
     # «auto» yoki tanlanmagan bo'lsa — mavzuga mos dizaynni o'zi topadi
     pro_direction = ""
     if gen_key in _ARTDIRECT_KEYS:
-        # Taqdimot va Professional: dizaynni AI art-direktor generatsiya oldidan tuzadi (bot/artdirect.py).
-        # Professional'dan farqi — kontent darajasi (tier="pro": kuchli model, konsalting tuzilmasi).
+        # Professional: dizaynni AI art-direktor generatsiya oldidan tuzadi (bot/artdirect.py).
         pro_direction = picked[4:] if (picked or "").startswith("dir:") else "auto"
         bundle_id, bundle_name = "", ""
     else:

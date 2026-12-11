@@ -30,6 +30,7 @@ import random
 import re
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from . import ai, bundles
 
@@ -254,6 +255,9 @@ class Spec:
         d = self.direction
         design = dict(d.design)
         design["texture"] = self.texture
+        # ichki slaydlar kompozitsiyasi (bot/prokit.py) — Oddiy dizaynlardan farqli grammatika
+        from .prokit import KIT_OF
+        design["kit"] = KIT_OF.get(d.id, "")
         return {
             "id": "", "name": d.name, "blurb": self.mood or d.tagline,
             "palette": {"bg": p["bg"], "fg": p["ink"], "accent": p["accent"], "accent2": p["accent2"],
@@ -442,6 +446,13 @@ def preview_jpeg(direction_id: str) -> bytes:
     import io
     from . import config, designs
     d = BY_ID.get(direction_id, DIRECTIONS[0])
+    # Muqova + 3 ichki slayd lentasi (tools/deck_review/pro_previews.py, Keynote'da oldindan
+    # chizilgan) — mijoz uslubni faqat muqova bo'yicha emas, ichki slaydlar bo'yicha tanlaydi.
+    strip = Path(__file__).resolve().parent / "assets" / "previews" / f"pro-{d.id}.jpg"
+    try:
+        return strip.read_bytes()
+    except OSError:
+        pass
     out = config.DATA_DIR / "previews" / f"pro-{d.id}@{PREVIEW_VERSION}.jpg"
     try:
         return out.read_bytes()
