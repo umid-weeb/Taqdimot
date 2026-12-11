@@ -1,7 +1,8 @@
 """Krosvord generatori.
 
 AI mavzu bo'yicha so'z + ta'rif (clue) beradi; interlocking algoritm so'zlarni kesishtirib
-to'rga joylaydi; Pillow ikki rasm chizadi — bo'sh krossvord (raqamli kataklar) va javoblar.
+to'rga joylaydi; Pillow ikki rasm chizadi — bo'sh krossvord (raqamli kataklar, har javobning
+bosh harfi xira rangda yozilgan) va javoblar.
 Clue'lar matn sifatida (Gorizontal / Vertikal) yuboriladi. AI yo'q bo'lsa AIError ko'tariladi.
 """
 from __future__ import annotations
@@ -210,11 +211,14 @@ def _render(pz: Puzzle, topic: str, *, answers: bool) -> bytes:
         d.rectangle([x0, y0, x0 + cell, y0 + cell], fill=(255, 255, 255), outline=line, width=2)
         if (r, c) in nums:
             d.text((x0 + 4, y0 + 2), str(nums[(r, c)]), fill=(100, 116, 139), font=nfnt)
-        if answers:
+        # bo'sh krossvordda har javobning BOSH HARFI ko'rsatiladi (yordam: egasi qarori 2026-12-11);
+        # u o'quvchi yozadigan harfdan farqlanishi uchun xira rangda chiziladi
+        hint = not answers and (r, c) in nums
+        if answers or hint:
             ch = ch.replace("'", "ʻ")      # O' → Oʻ (o'zbek lotin harfi, bitta katak)
             f = fnt if len(ch) == 1 else gfx.font(24, bold=True)
             tw = d.textlength(ch, font=f)
-            d.text((x0 + (cell - tw) / 2, y0 + cell / 2 - 16), ch, fill=ink, font=f)
+            d.text((x0 + (cell - tw) / 2, y0 + cell / 2 - 16), ch, fill=(100, 116, 139) if hint else ink, font=f)
 
     buf = io.BytesIO()
     img.save(buf, format="PNG")
