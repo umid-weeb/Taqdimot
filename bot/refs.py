@@ -30,6 +30,14 @@ TIMEOUT = 12.0
 _PAGE = {"uz": "B.", "ru": "С.", "kk": "Б.", "uk": "С."}
 _PATRONYMIC = re.compile(r"(ovich|evich|ovna|evna|vich|vna|qizi|kizi|o'g'li|ogli|ugli|вич|вна|кизи|угли)$", re.I)
 _TITLES = re.compile(r"^(phd|ph\.d\.?|dr\.?|prof\.?|md|dsc|mba|msc|bsc|jr\.?|sr\.?|ii|iii)$", re.I)
+# o'zbekcha ota ismi belgisi alohida so'z bo'lib keladi («Alisher qizi», «Komil o‘g‘li», «ўғли»):
+# u initsialga aylanmasin («Abdujabborova M. A. Q.» emas, «Abdujabborova M. A.»).
+_APOS = str.maketrans({c: "'" for c in "‘’ʻʼ`´"})
+_PATRO_WORD = re.compile(r"^(qizi|kizi|qiziy|o'g'li|o'gli|ogli|ugli|ўғли|угли|ўгли|угли|қизи|кизи)$", re.I)
+# muallif o'rnida tashkilot — ro'yxatda «Centre W. K. P.» kabi buzuq ism bo'lib chiqardi
+_ORG_WORD = re.compile(r"(centre|center|universit|institut|academy|akademiya|ministry|vazirlig|department|"
+                       r"laborator|committee|council|association|organi[sz]ation|team|group|bank|"
+                       r"agency|company|ltd|inc\.?)$", re.I)
 
 
 @dataclass
@@ -128,10 +136,21 @@ def gost_name(raw: str) -> str:
     """«John A. Smith» → «Smith J. A.»; «Olimova Lola Erkinovna» → «Olimova L. E.»;
     allaqachon «Yakhshiboev R. E» bo'lsa — tartiblab qaytaradi."""
     t = [x for x in re.split(r"\s+", raw.replace(",", " ").strip()) if x and not _TITLES.match(x)]
+    if any(_ORG_WORD.search(x.rstrip(".")) for x in t):
+        return ""
+    patro = [i for i, x in enumerate(t) if _PATRO_WORD.match(x.translate(_APOS).rstrip("."))]
+    t = [x for i, x in enumerate(t) if i not in patro]
     if not t or len(t) > 5:          # bitta «muallif» ichida butun ro'yxat — buzuq yozuv
         return ""
+    # «MELNIK», «ABDURAXMONOV» → «Melnik», «Abduraxmonov» (bosh harflar «A.» tegilmaydi)
+    t = [x[0] + x[1:].lower() if len(x) > 3 and "." not in x and x.isupper() else x for x in t]
     if len(t) == 1:
         return t[0]
+    if patro:
+        # «Familiya Ism Ota qizi» (oxirida) — familiya boshida; «Ism Ota o'g'li Familiya» — oxirida
+        if patro[-1] == len(t) + len(patro) - 1:
+            return f"{t[0]} {_initials(t[1:])}"
+        return f"{t[-1]} {_initials(t[:-1])}"
     # «Familiya I. O.» — keyingi bo'laklar bosh harflar
     if all(len(x.rstrip(".")) <= 2 for x in t[1:]):
         return f"{t[0]} {_initials(t[1:])}"
@@ -284,11 +303,114 @@ def renumber(texts: list[str], mapping: dict[int, int]) -> list[str]:
     return out
 
 
+# ------------------------------------------------------------- KATTA HARF
+_WORD = re.compile(r"[^\W\d_](?:[^\W\d_]|['‘’ʻʼ`-])*")
+_SMALL = {"va", "and", "of", "in", "the", "for", "on", "to", "a", "an", "at", "by", "with", "i", "и", "в", "по",
+          "на", "для", "da", "de", "der", "und", "et", "la", "le", "les", "des", "du"}
+
+
+def _mostly_caps(s: str) -> bool:
+    letters = [c for c in s if c.isalpha()]
+    return len(letters) >= 8 and sum(c.isupper() for c in letters) / len(letters) > 0.8
+
+
+# Matnda uchramasa ham tiklanadigan tez-tez atoqli otlar (mavzular takrorlanadi).
+_KNOWN = {w.lower().translate(_APOS): w for w in (
+    "O'zbekiston Uzbekistan Ўзбекистон Toshkent Tashkent Samarqand Samarkand Buxoro Bukhara Xiva Khiva "
+    "Farg'ona Fergana Namangan Andijon Qoraqalpog'iston Karakalpakstan Navoiy Termiz Qarshi Nukus "
+    "Amir Temur Timur Temuriylar Timurids Timurid Ulug'bek Ulugh Beg Bobur Babur Alisher Beruniy Ibn Sino "
+    "Avicenna Xorazmiy Khwarazmi Imom Buxoriy Jadid Jadidlar Qozog'iston Kazakhstan Qirg'iziston Kyrgyzstan "
+    "Tojikiston Tajikistan Turkmaniston Turkmenistan Afg'oniston Afghanistan Rossiya Russia Xitoy China "
+    "Yevropa Europe Osiyo Asia Amerika America Germany Germaniya Japan Yaponiya Korea Koreya Turkiya Turkey "
+    "Covid COVID-19 Yevropa Ittifoqi Soviet SSSR USSR OECD UNESCO UNICEF IMF WTO BMT YuNESKO AI IT ICT AKT "
+    "YaIM GDP Internet Google Microsoft Telegram ChatGPT Islom Islam Qur'on Quran").split()}
+
+
+def proper_words(texts: list[str]) -> dict[str, str]:
+    """Hujjat matnidan atoqli otlar va qisqartmalar: jumla o'rtasida doim bosh harf bilan
+    kelgan so'zlar («O'zbekiston», «Temur») va «IT», «YaIM» kabi. Kalit — kichik harfli shakl."""
+    caps: dict[str, str] = {}
+    start: dict[str, str] = {}      # faqat jumla boshida bosh harf bilan kelgan (aniq emas)
+    lower: set[str] = set()
+    for t in texts:
+        for sent in re.split(r"(?<=[.!?…])\s+|\n+", t or ""):
+            for i, m in enumerate(_WORD.finditer(sent)):
+                w = m.group(0)
+                k = w.lower().translate(_APOS)
+                if w == w.lower():
+                    lower.add(k)
+                elif i > 0 or (w.isupper() and len(w) <= 5):
+                    caps.setdefault(k, w)
+                elif len(w) >= 5:
+                    start.setdefault(k, w)
+    out = dict(_KNOWN)
+    # jumla boshidagi so'z — matnda hech qachon kichik harf bilan kelmasa va lug'atdagi nom bilan
+    # boshlansa («O'zbekistonda» → O'zbekiston), atoqli ot deb olinadi
+    for k, w in start.items():
+        if k not in lower and any(k.startswith(x) and len(x) >= 4 for x in _KNOWN):
+            out.setdefault(k, w)
+    out.update({k: v for k, v in caps.items() if k not in lower})
+    return out
+
+
+def _sentence_case(s: str, proper: dict[str, str]) -> str:
+    """«RAQAMLI IQTISODIYOTNING O‘ZBEKISTONDAGI HOLATI» → «Raqamli iqtisodiyotning O‘zbekistondagi holati».
+    Atoqli ot hujjat matnidan (proper) tiklanadi; o'zbekcha qo'shimchali shakl ham (O'zbekiston+dagi)."""
+    if not _mostly_caps(s):
+        return s
+    first = True
+
+    def fix(m: re.Match) -> str:
+        nonlocal first
+        w = m.group(0)
+        k = w.lower().translate(_APOS)
+        hit = proper.get(k) or next((proper[k[:n]] for n in range(len(k) - 1, 3, -1)
+                                     if k[:n] in proper and not proper[k[:n]].isupper()), None)
+        if hit and hit.isupper():
+            res = hit
+        elif hit:
+            res = w[0] + w[1:].lower()
+        else:
+            res = w.lower()
+            if first:
+                res = w[0] + w[1:].lower()
+        first = False
+        return res
+    out = _WORD.sub(fix, s)
+    # yangi jumla (": ", ". ") dan keyin bosh harf
+    return re.sub(r"([.:?!]\s+)([^\W\d_])", lambda m: m.group(1) + m.group(2).upper(), out)
+
+
+def _title_case(s: str) -> str:
+    """Jurnal nomi KATTA bo'lsa: «MUHANDISLIK VA IQTISODIYOT» → «Muhandislik va Iqtisodiyot».
+    3 harfgacha so'z qisqartma deb qoladi (DPI, USA), bog'lovchilar (va, of, и) kichik."""
+    if not _mostly_caps(s):
+        return s
+
+    def fix(m: re.Match) -> str:
+        w = m.group(0)
+        lw = w.lower()
+        if lw in _SMALL and m.start() > 0:
+            return lw
+        if len(w) <= 3 and lw not in _SMALL:
+            return w
+        return w[0] + w[1:].lower()
+    return _WORD.sub(fix, s)
+
+
+def tidy(src: Source, proper: dict[str, str]) -> Source:
+    """Bazadan kelgan KATTA HARFLI nom/jurnalni GOST ko'rinishiga keltiradi (asl manbaga tegmaydi)."""
+    from dataclasses import replace
+    return replace(src, title=_sentence_case(src.title, proper), venue=_title_case(src.venue))
+
+
 def finalize(texts: list[str], sources: list[Source], alphabetical: bool = False) -> tuple[list[str], list[Source]]:
     """Faqat havola qilingan manbalar qoladi; tartib — birinchi havola bo'yicha (GOST 7.32)
-    yoki alifbo bo'yicha (jurnallar, S9 / Acta NUUz). Matndagi raqamlar mos ravishda yangilanadi."""
+    yoki alifbo bo'yicha (jurnallar, S9 / Acta NUUz). Matndagi raqamlar mos ravishda yangilanadi.
+    KATTA HARFLI nomlar oddiy yozuvga o'tkaziladi (atoqli otlar hujjat matnidan tiklanadi)."""
     order = [n for n in cited_order(texts) if 1 <= n <= len(sources)]
     if alphabetical:
         order = sorted(order, key=lambda n: sources[n - 1].sort_key())
     mapping = {old: i + 1 for i, old in enumerate(order)}
-    return renumber(texts, mapping), [sources[n - 1] for n in order]
+    proper = proper_words(texts)
+    return renumber(texts, mapping), [tidy(sources[n - 1], proper) for n in order]

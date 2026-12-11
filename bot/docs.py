@@ -508,7 +508,7 @@ async def _thesis(spec: Spec, topic: str, lang: str, language: str) -> dict:
     texts = refs.renumber(texts, {old: i + 1 for i, old in enumerate(order)})
     return {"title": _str(d.get("title") or topic, 300).rstrip("."), "annotation": _str(d.get("annotation"), 1500),
             "keywords": [str(k) for k in (d.get("keywords") or [])][:6], "parts": texts,
-            "sources": [sources[n - 1] for n in order]}
+            "sources": [refs.tidy(sources[n - 1], refs.proper_words(texts)) for n in order]}
 
 
 def _build_thesis(d: dict, lang: str, info: dict) -> tuple[bytes, int]:

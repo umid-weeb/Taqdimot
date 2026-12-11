@@ -4,3 +4,8 @@
 storage/
 __pycache__/
 data/
+# Quiz'ga yuklangan testlar (bot/quiz.py TESTS_DIR = tests/) — buyurtmachining ma'lumoti, git'ga emas.
+# Namuna test repoda qoladi.
+tests/*.txt
+tests/*.docx
+!tests/namuna_tarix.txt

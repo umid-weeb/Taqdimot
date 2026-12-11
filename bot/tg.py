@@ -13,13 +13,21 @@ log = logging.getLogger("buyurtma.tg")
 API = "https://api.telegram.org/bot{token}/{method}"
 
 
+def _new_client() -> httpx.AsyncClient:
+    # httpx standarti bo'sh ulanishni 5 s da yopadi: foydalanuvchi savolni 5 s dan ortiq o'ylasa,
+    # keyingi sendPoll yangi TLS ulanish ochardi (o'lchov: ~115 ms o'rniga ~340 ms).
+    # 60 s ushlab turamiz; server yopgan ulanishni httpcore qayta ishlatmaydi.
+    limits = httpx.Limits(max_connections=100, max_keepalive_connections=20, keepalive_expiry=60)
+    return httpx.AsyncClient(timeout=40, limits=limits)
+
+
 class Telegram:
     def __init__(self, token: str | None = None) -> None:
         self.token = token or config.TELEGRAM_BOT_TOKEN
         self._client: httpx.AsyncClient | None = None
 
     async def __aenter__(self) -> "Telegram":
-        self._client = httpx.AsyncClient(timeout=40)
+        self._client = _new_client()
         return self
 
     async def __aexit__(self, *exc: Any) -> None:
@@ -29,7 +37,7 @@ class Telegram:
     @property
     def client(self) -> httpx.AsyncClient:
         if self._client is None:
-            self._client = httpx.AsyncClient(timeout=40)
+            self._client = _new_client()
         return self._client
 
     async def call(self, method: str, **params: Any) -> dict:
