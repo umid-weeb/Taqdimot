@@ -25,6 +25,10 @@ JOB: dict[str, dict] = {}
 # AI test yaratish holati (admin mavzu kutilmoqda): chat_id -> True
 TGEN: dict[str, bool] = {}
 
+# Foydalanuvchi o'zi test yaratmoqchi (mavzu kutilmoqda): chat_id -> True.
+# Admin TGEN'idan farqi: tayyor testni darhol yechishga o'tkazadi, umumiy bankka qo'shmaydi.
+UGEN: dict[str, bool] = {}
+
 # Deep-link orqali kelgan taklif (referral): yangi user chat_id -> taklif qilgan chat_id
 PENDING_REF: dict[str, str] = {}
 
@@ -228,6 +232,7 @@ async def _on_message(tg: Telegram, db, msg: dict) -> None:
         GEN.pop(chat_id, None)
         JOB.pop(chat_id, None)
         TGEN.pop(chat_id, None)
+        UGEN.pop(chat_id, None)
 
     # test fayl yuklash (private, upload rejimi)
     if msg.get("document") and chat_type == "private" and UPLOAD.get(chat_id, {}).get("step") == "wait_file":
@@ -284,6 +289,13 @@ async def _on_message(tg: Telegram, db, msg: dict) -> None:
         TGEN.pop(chat_id, None)
         await db.commit()
         await _run_test_gen(tg, chat_id, text.strip())
+        return
+
+    # Foydalanuvchi o'zi yaratmoqchi bo'lgan test mavzusi («📝 Test yaratish»)
+    if chat_type == "private" and UGEN.get(chat_id) and text and not text.startswith("/"):
+        UGEN.pop(chat_id, None)
+        await db.commit()
+        await _run_test_gen(tg, chat_id, text.strip(), auto_solo=True)
         return
 
     # buyruqlar (guruhda @botname qo'shiladi — tozalaymiz)
@@ -683,10 +695,24 @@ async def _run_generation(tg: Telegram, chat_id: str, raw: str) -> None:
             await tg.edit_message(chat_id, msg_id, "⚠️ Fayl yuborilmadi, qayta urinib ko'ring.")
 
 
+async def _quiz_menu(tg: Telegram, chat_id: str) -> None:
+    """«🧠 Quiz / Test» bosilganda: AI yangi test tuzadimi yoki tayyor testni yechamizmi."""
+    kb = {"inline_keyboard": [
+        [{"text": "📝 Test yaratish", "callback_data": "quizmenu:create"}],
+        [{"text": "🧩 Tayyor testni yechish", "callback_data": "quizmenu:solve"}],
+    ]}
+    await tg.send_message(
+        chat_id,
+        "🧠 <b>Quiz / Test</b>\n\n"
+        "• <b>Test yaratish</b> — mavzuni yozasiz, AI savollar tuzadi va darhol yechasiz.\n"
+        "• <b>Tayyor testni yechish</b> — mavjud testlardan birini tanlaysiz.",
+        reply_markup=kb)
+
+
 async def _choose_subject(tg: Telegram, chat_id: str, mode: str) -> None:
     kb = quiz.subjects_keyboard(mode)
     if kb is None:
-        await tg.send_message(chat_id, "❌ Hozircha testlar yo'q. /test_qoshish orqali qo'shing.")
+        await tg.send_message(chat_id, "📭 Hozircha tayyor test yo'q. «📝 Test yaratish» orqali o'zingiz tuzing.")
         return
     await tg.send_message(chat_id, "📚 Fan tanlang:", reply_markup=kb)
 
@@ -806,6 +832,26 @@ async def _on_callback(tg: Telegram, db, cq: dict) -> None:
         await tg.answer_callback(cq_id)
         # navigatsiya paneli reply-keyboard — edit emas, yangi xabar bilan ko'rsatamiz
         await _home(tg, chat_id, is_admin=await admin.is_admin(db, chat_id))
+        return
+
+    if data.startswith("quizmenu:"):
+        await tg.answer_callback(cq_id)
+        if not await quiz.gate(tg, db, chat_id, uid):
+            return
+        if data == "quizmenu:solve":
+            await _choose_subject(tg, chat_id, "solo")
+        else:  # quizmenu:create
+            if not ai.has_any_key():
+                await tg.send_message(chat_id, "❌ Hozircha AI sozlanmagan. Birozdan keyin urinib ko'ring.")
+                return
+            GEN.pop(chat_id, None)
+            JOB.pop(chat_id, None)
+            TGEN.pop(chat_id, None)
+            UGEN[chat_id] = True
+            await tg.send_message(
+                chat_id,
+                "📝 Test <b>mavzusini</b> yozing (masalan «O'zbekiston tarixi, 10 savol»).\n"
+                "AI savol-javoblarni tuzadi va darhol yechishni boshlaymiz.")
         return
 
     if data.startswith(("solo:", "group:")):
@@ -972,7 +1018,7 @@ async def _on_action(tg: Telegram, db, chat_id: str, uid: str, key: str) -> None
     if key == "tool:quiz":
         if not await quiz.gate(tg, db, chat_id, uid):
             return
-        await _choose_subject(tg, chat_id, "solo")
+        await _quiz_menu(tg, chat_id)
         return
     if key in _SLIDE_STYLES:
         label, style, n = _SLIDE_STYLES[key]
@@ -1092,8 +1138,12 @@ def _parse_test_topic(raw: str) -> tuple[str, int]:
     return (topic or raw).strip(), n
 
 
-async def _run_test_gen(tg: Telegram, chat_id: str, raw: str) -> None:
-    """AI test yaratadi, format D faylini saqlaydi, natijani ko'rsatadi."""
+async def _run_test_gen(tg: Telegram, chat_id: str, raw: str, *, auto_solo: bool = False) -> None:
+    """AI test yaratadi, format D faylini saqlaydi, natijani ko'rsatadi.
+
+    auto_solo=False (admin «🤖 AI yaratadi»): test umumiy bankka qo'shiladi, hamma yechadi.
+    auto_solo=True (foydalanuvchi «📝 Test yaratish»): fayl foydalanuvchiga yuboriladi, darhol
+    yakka test boshlanadi, so'ng fayl umumiy bankdan o'chiriladi (hammaga ko'rinib qolmasin)."""
     topic, n = _parse_test_topic(raw)
     if len(topic) < 3:
         await tg.send_message(chat_id, "❗ Mavzu juda qisqa. Qaytadan urinib ko'ring.")
@@ -1126,12 +1176,26 @@ async def _run_test_gen(tg: Telegram, chat_id: str, raw: str) -> None:
         if len(blocks) < 3:
             await done("❌ Test tuzilmadi, mavzuni aniqroq yozib ko'ring.")
             return
-        filename, count = quiz.save_test(topic, "\n\n".join(blocks) + "\n")
+        test_text = "\n\n".join(blocks) + "\n"
+        filename, count = quiz.save_test(topic, test_text)
         if not count:
             await done("❌ Test saqlanmadi (format xatosi), qayta urinib ko'ring.")
             return
-        await done(f"✅ Test tayyor!\n📄 <b>{filename}</b> · {count} ta savol\n"
-                   "Foydalanuvchilar «🧠 Quiz / Test» orqali ishlaydi.")
+        if not auto_solo:
+            await done(f"✅ Test tayyor!\n📄 <b>{filename}</b> · {count} ta savol\n"
+                       "Foydalanuvchilar «🧠 Quiz / Test» orqali ishlaydi.")
+            return
+        # Foydalanuvchi o'zi yaratgan test: faylni beramiz, darhol yechamiz, bankdan olib tashlaymiz.
+        await done(f"✅ Test tayyor! <b>{topic}</b> · {count} ta savol")
+        await tg.send_document(chat_id, test_text.encode("utf-8"), filename,
+                               caption="📄 Testingiz (.txt). Keyin yana ishlatishingiz mumkin.")
+        await quiz.start_solo(tg, chat_id, filename)
+        path = quiz.test_path(filename)      # start_solo savollarni xotiraga oldi — endi faylni olib tashlaymiz
+        if path:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
     except ai.ProviderError as e:
         log.warning("test-gen provayder xato (%s): %s", topic, e)
         await done(USER_BUSY)
