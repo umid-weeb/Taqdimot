@@ -206,6 +206,9 @@ class StrictTG:
             check_markup(p.get("reply_markup"))
             return self._rec("caption", p["chat_id"], caption=cap, reply_markup=p.get("reply_markup"),
                              edit_of=p.get("message_id"))
+        if method == "editMessageReplyMarkup":
+            check_markup(p.get("reply_markup"))
+            return self._rec("markup", p["chat_id"], reply_markup=p.get("reply_markup"), edit_of=p.get("message_id"))
         if method == "editMessageText":           # entities bilan (parse_mode'siz) tahrirlash
             assert p.get("text", "").strip() and len(p["text"]) <= 4096
             return self._rec("edit", p["chat_id"], text=p["text"], entities=p.get("entities"),

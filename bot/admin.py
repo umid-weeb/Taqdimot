@@ -19,7 +19,7 @@ from datetime import timedelta
 
 from sqlalchemy import func, select
 
-from bot import ai, config, db as dbm, events, pricing, quiz, settings
+from bot import ai, config, db as dbm, events, pricing, quiz, settings, works
 from bot.tg import Telegram
 
 log = logging.getLogger("buyurtma.admin")
@@ -71,6 +71,7 @@ NAV: list[tuple[str, str]] = [
     ("👥 Foydalanuvchilar", "users"),
     ("🔎 Foydalanuvchi qidirish", "search"),
     ("✉️ Foydalanuvchiga xabar", "dm"),
+    ("🗂 So'nggi ishlar", "works"),
     ("💵 Narxlar", "prices"),
     ("🎁 Referal tizimi", "ref"),
     ("🧩 Xizmatlar", "svc"),
@@ -146,6 +147,10 @@ async def open_section(tg: Telegram, db, chat_id: str, section: str) -> None:
         PENDING[str(chat_id)] = "search"
         await tg.send_message(chat_id, "🔍 ID, @username yoki ismni yuboring. Bekor: /bekor")
         return
+    elif section == "works":
+        t, kb = await works.view(db, 0, "a")
+        await tg.send_message(chat_id, t, reply_markup=kb)
+        return
     elif section == "dm":
         DM.pop(str(chat_id), None)
         PENDING[str(chat_id)] = "dm_to"
@@ -215,7 +220,8 @@ def _topup_kb(cid: str, blocked: bool = False) -> dict:
         rows.append([{"text": "✅ Blokdan chiqarish" if blocked else "🚫 Bloklash",
                       "callback_data": f"adm:{'unblk' if blocked else 'blk'}:{cid}"}])
     rows.append([{"text": "📜 Balans tarixi", "callback_data": f"adm:led:{cid}"}])
-    rows.append([{"text": "✉️ Xabar yozish", "callback_data": f"adm:dm:to:{cid}"}])
+    rows.append([{"text": "✉️ Xabar yozish", "callback_data": f"adm:dm:to:{cid}"},
+                 {"text": "🗂 Ishlari", "callback_data": f"adm:wk:0:u{cid}"}])
     return {"inline_keyboard": rows}
 
 
@@ -912,6 +918,9 @@ async def handle_callback(tg: Telegram, db, chat_id: str, message_id: int, data:
         if sub == "to" and len(p) > 3:
             await _dm_ask(tg, db, chat_id, p[3])
         elif sub == "send":
+            if message_id:   # tasdiq tugmalari olib tashlanadi — qayta bosib bo'lmaydi
+                await tg.call("editMessageReplyMarkup", chat_id=chat_id, message_id=message_id,
+                              reply_markup={"inline_keyboard": []})
             await _dm_send(tg, db, chat_id)
         elif sub == "cancel":
             DM.pop(str(chat_id), None)
@@ -927,6 +936,11 @@ async def handle_callback(tg: Telegram, db, chat_id: str, message_id: int, data:
                                            f"Bekor: /bekor\n<i>{_EDIT_HINT}</i>")
         elif sub == "del" and len(p) == 5 and p[4].isdigit():
             await _dm_delete(tg, chat_id, p[3], int(p[4]))
+    elif action == "wk" and len(p) == 4 and p[2].isdigit():
+        t, kb = await works.view(db, int(p[2]), p[3])
+        await tg.edit_message(chat_id, message_id, t, reply_markup=kb)
+    elif action == "wf" and len(p) == 3 and p[2].isdigit():
+        await works.send_file(tg, db, chat_id, int(p[2]))
     elif action == "card" and len(p) > 2:
         u = (await db.scalars(select(dbm.User).where(dbm.User.chat_id == p[2]))).first()
         if u is None:

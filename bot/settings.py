@@ -59,7 +59,8 @@ COUNTED: dict[str, tuple[str, int, int, int]] = {
 # Admin xabarnomasi bo'ladigan hodisalar.
 EVENTS: list[tuple[str, str]] = [
     ("quiz_start", "Quiz boshlandi (guruh/shaxsiy)"),
-    ("gen_done", "Ish yaratildi (taqdimot, hujjat, test...)"),
+    ("gen_done", "Ish yaratildi (taqdimot, hujjat, test...) — fayli bilan"),
+    ("rating", "Foydalanuvchi ishni baholadi (⭐ va izoh)"),
     ("signup", "Yangi foydalanuvchi ro'yxatdan o'tdi"),
     ("referral", "Referal orqali qo'shildi"),
     ("topup", "Balans to'ldirildi"),

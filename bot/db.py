@@ -60,7 +60,10 @@ class Generation(Base):
     topic: Mapped[str] = mapped_column(String(256), default="")
     file_id: Mapped[str] = mapped_column(String(256), default="")
     file_type: Mapped[str] = mapped_column(String(16), default="document")  # document | photo
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    price: Mapped[int] = mapped_column(Integer, default=0)            # yechilgan summa (so'm)
+    rating: Mapped[int] = mapped_column(Integer, default=0)           # foydalanuvchi bahosi 1–5 (0 = yo'q)
+    feedback: Mapped[str] = mapped_column(Text, default="")           # foydalanuvchi izohi (ixtiyoriy)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
 
 
 class Setting(Base):
@@ -174,15 +177,25 @@ async def init_db() -> None:
                 await conn.exec_driver_sql(f"ALTER TABLE users ADD COLUMN {col} {ddl}")
             except Exception:  # noqa: BLE001 — ustun allaqachon bor
                 pass
+        for col, ddl in (("price", "INTEGER DEFAULT 0"), ("rating", "INTEGER DEFAULT 0"),
+                         ("feedback", "TEXT DEFAULT ''")):
+            try:
+                await conn.exec_driver_sql(f"ALTER TABLE generations ADD COLUMN {col} {ddl}")
+            except Exception:  # noqa: BLE001
+                pass
+        await conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_generations_created_at ON generations (created_at)")
 
 
 async def add_generation(db: AsyncSession, chat_id: str, kind: str, topic: str,
-                         file_id: str, file_type: str = "document") -> None:
+                         file_id: str, file_type: str = "document", price: int = 0) -> int | None:
+    """Yozilgan qatorning id si (baholash va admin ko'rigi uchun)."""
     if not file_id:
-        return
-    db.add(Generation(chat_id=str(chat_id), kind=kind, topic=topic[:256],
-                      file_id=file_id, file_type=file_type))
+        return None
+    g = Generation(chat_id=str(chat_id), kind=kind, topic=topic[:256], file_id=file_id, file_type=file_type,
+                   price=int(price or 0))
+    db.add(g)
     await db.flush()
+    return g.id
 
 
 async def recent_generations(db: AsyncSession, chat_id: str, limit: int = 12) -> list["Generation"]:

@@ -68,7 +68,17 @@ async def targets(db) -> list[str]:
     return sorted(set(config.ADMIN_CHAT_IDS) | set(await dbm.get_admins(db)))
 
 
-async def send(tg, event: str, text: str) -> int:
+async def _send_one(tg, cid: str, text: str, file: tuple[str, str] | None) -> dict:
+    if file and file[0]:
+        method, field = ("sendPhoto", "photo") if file[1] == "photo" else ("sendDocument", "document")
+        r = await tg.call(method, chat_id=cid, **{field: file[0]}, caption=clip(text, 1024), parse_mode="HTML")
+        if (r or {}).get("ok"):
+            return r
+        log.warning("xabarnoma fayli yuborilmadi (%s): %s", cid, (r or {}).get("description"))
+    return await tg.send_message(cid, text)
+
+
+async def send(tg, event: str, text: str, file: tuple[str, str] | None = None) -> int:
     """Hodisani darhol yuboradi (await qilinadi). Qaytaradi: nechta chatga yetdi."""
     try:
         async with dbm.Session() as db:
@@ -82,17 +92,18 @@ async def send(tg, event: str, text: str) -> int:
     n = 0
     for cid in chats:
         try:
-            r = await tg.send_message(cid, text)
+            r = await _send_one(tg, cid, text, file)
             n += 1 if (r or {}).get("ok") else 0
         except Exception:  # noqa: BLE001
             log.warning("xabarnoma yuborilmadi: %s", cid)
     return n
 
 
-def fire(tg, event: str, text: str) -> None:
-    """Fon vazifa sifatida yuboradi (kutmaydi)."""
+def fire(tg, event: str, text: str, file: tuple[str, str] | None = None) -> None:
+    """Fon vazifa sifatida yuboradi (kutmaydi). `file` = (file_id, "document"|"photo") — xabar shu fayl
+    bilan (izoh sifatida) ketadi, admin ishni o'zi ochib sifatini ko'radi."""
     try:
-        t = asyncio.get_running_loop().create_task(send(tg, event, text))
+        t = asyncio.get_running_loop().create_task(send(tg, event, text, file))
     except RuntimeError:
         return
     _TASKS.add(t)

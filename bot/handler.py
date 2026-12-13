@@ -8,7 +8,7 @@ import re
 import time
 
 from bot import (admin, ai, artdirect, author, bundles, config, db as dbm, designs, docs, events, infografika,
-                 krosvord, menu, menusync, partner, payments, pptx_build, pricing, quiz, settings, slides, source, titul)
+                 krosvord, menu, menusync, partner, payments, pptx_build, pricing, quiz, settings, slides, source, titul, works)
 from bot.tg import Telegram
 
 log = logging.getLogger("buyurtma.handler")
@@ -98,17 +98,20 @@ async def _save_titul(db, chat_id: str, info: dict) -> None:
         log.exception("titul saqlanmadi")
 
 
-async def _record(chat_id: str, kind: str, topic: str, res: dict) -> None:
-    """Yuborilgan faylni «Mening fayllarim» uchun qisqa alohida tranzaksiyada yozib qo'yadi."""
+async def _record(chat_id: str, kind: str, topic: str, res: dict, price: int = 0) -> int | None:
+    """Yuborilgan faylni «Mening fayllarim», baholash va admin ko'rigi uchun qisqa alohida tranzaksiyada
+    yozadi. Qaytaradi: yozuv id si (yozilmasa None)."""
     file_id, ftype = _file_id_of(res)
     if not file_id:
-        return
+        return None
     try:
         async with dbm.Session() as db2:
-            await dbm.add_generation(db2, chat_id, kind, topic, file_id, ftype)
+            gid = await dbm.add_generation(db2, chat_id, kind, topic, file_id, ftype, price=price)
             await db2.commit()
+            return gid
     except Exception:  # noqa: BLE001 — tarix yozilmasa ham generatsiya buzilmaydi
         log.warning("fayl tarixi yozilmadi: %s", chat_id)
+        return None
 
 # Mijozga ko'rsatiladigan umumiy texnik xato (xom xato/kalit/URL hech qachon ko'rinmaydi).
 USER_BUSY = ("⚠️ Hurmatli mijoz, xizmatda vaqtincha texnik nosozlik yuz berdi.\n"
@@ -250,6 +253,7 @@ async def _on_message(tg: Telegram, db, msg: dict) -> None:
     if chat_type == "private" and _is_nav(text):
         admin.PENDING.pop(chat_id, None)
         payments.PAY.pop(chat_id, None)
+        works.FEEDBACK.pop(chat_id, None)
         UPLOAD.pop(chat_id, None)
         FLOW.pop(chat_id, None)
         JOB.pop(chat_id, None)
@@ -270,6 +274,11 @@ async def _on_message(tg: Telegram, db, msg: dict) -> None:
     if (chat_type == "private" and admin.PENDING.get(chat_id) == "dm_edit" and not _is_nav(text)
             and await admin.is_admin(db, chat_id)):
         await admin.capture_dm_edit(tg, chat_id, msg)
+        return
+
+    # past baho izohi («Nima yoqmadi?»)
+    if chat_type == "private" and chat_id in works.FEEDBACK and text and not _is_nav(text):
+        await works.on_feedback(tg, db, chat_id, text)
         return
 
     # balansni to'ldirish: summa yoki chek (rasm / PDF)
@@ -728,14 +737,16 @@ async def _run_generation(tg: Telegram, chat_id: str, st: dict) -> None:
                                      f"📊 {count} slayd (adabiyotlar bilan)  ·  🎨 {events.esc(bundle_name)} — tayyor!",
                                      1024))
     if res.get("ok"):
-        await _record(chat_id, label, topic, res)
+        gid = await _record(chat_id, label, topic, res, price=charged)
         await say("✅ Taqdimot tayyor! 🎉")
         events.fire(tg, "gen_done", f"✅ <b>Yangi ish: {events.esc(label)}</b>\n"
                                     f"👤 {await events.who_by_id(chat_id)}\n"
                                     f"📝 Mavzu: {events.esc(topic)}{_src_note(st)}\n"
                                     f"💵 Narx: {pricing.fmt(charged) if charged else 'tekin'}\n"
                                     f"📊 {count} slayd · 🎨 {events.esc(bundle_name)}"
-                                    + (f"\n✍️ Muallif: {events.esc(st['author'])}" if st.get("author") else ""))
+                                    + (f"\n✍️ Muallif: {events.esc(st['author'])}" if st.get("author") else "")
+                                    + (f"\n🆔 #{gid}" if gid else ""), file=_file_id_of(res))
+        await works.ask_rating(tg, chat_id, gid)
     else:
         await _refund(chat_id, charged, tg, gen_key)   # fayl yetkazilmadi — kreditni qaytaramiz
         await say("⚠️ Fayl yuborilmadi, to'lov qaytarildi. Qayta urinib ko'ring.")
@@ -844,6 +855,10 @@ async def _on_callback(tg: Telegram, db, cq: dict) -> None:
 
     if data.startswith("wz:"):
         await _flow_callback(tg, db, chat_id, cq, data)
+        return
+
+    if data.startswith("rt:"):                  # foydalanuvchi bahosi (1–5 ⭐)
+        await works.on_callback(tg, db, cq)
         return
 
     if data.startswith("pay:"):                 # chek orqali to'lov (foydalanuvchi va admin tugmalari)
@@ -1353,18 +1368,19 @@ async def _run_job(tg: Telegram, chat_id: str, key: str, topic: str, info: dict 
     unit = settings.COUNTED.get(key, ("",))[0]
     token = ai.SOURCE.set(st.get("src_text", ""))
     res: dict = {}
+    gid: int | None = None
     try:
         if key == "tool:krosvord":
             puzzle, answers, clues = await krosvord.generate(topic, lname, count)
             res = await tg.send_photo(chat_id, puzzle, caption=events.clip(f"🧩 <b>Krossvord</b> — {events.esc(topic)}", 1024))
             await tg.send_message(chat_id, clues)
             await tg.send_photo(chat_id, answers, caption="✅ Javoblar")
-            await _record(chat_id, "🧩 Krossvord", topic, res)
+            gid = await _record(chat_id, "🧩 Krossvord", topic, res, price=charged)
             await done("✅ Krossvord tayyor! 🎉")
         elif key == "tool:infografika":
             png, caption = await infografika.generate(topic, lname, count)
             res = await tg.send_photo(chat_id, png, caption=events.clip(caption, 1024))
-            await _record(chat_id, "📊 Infografika", topic, res)
+            gid = await _record(chat_id, "📊 Infografika", topic, res, price=charged)
             await done("✅ Infografika tayyor! 🎉")
         else:  # insho + barcha hujjat turlari
             async def progress(step: str) -> None:
@@ -1377,7 +1393,7 @@ async def _run_job(tg: Telegram, chat_id: str, key: str, topic: str, info: dict 
             files = await docs.generate(key, topic, lang, info=info, progress=progress, size=count)
             data, fname, caption = files[0]
             res = await tg.send_document(chat_id, data, fname, caption=events.clip(caption, 1024))
-            await _record(chat_id, label, topic, res)
+            gid = await _record(chat_id, label, topic, res, price=charged)
             for extra, ename, ecap in files[1:]:      # maqola: Acta NUUz .tex
                 await tg.send_document(chat_id, extra, ename, caption=events.clip(ecap, 1024))
             await done(f"✅ {label} tayyor! 🎉")
@@ -1388,7 +1404,9 @@ async def _run_job(tg: Telegram, chat_id: str, key: str, topic: str, info: dict 
                                     f"👤 {await events.who_by_id(chat_id)}\n"
                                     f"📝 Mavzu: {events.esc(topic)}{_src_note(st)}\n"
                                     f"💵 Narx: {pricing.fmt(charged) if charged else 'tekin'}"
-                                    + (f"\n🔢 {count} {unit}" if count else ""))
+                                    + (f"\n🔢 {count} {unit}" if count else "")
+                                    + (f"\n🆔 #{gid}" if gid else ""), file=_file_id_of(res))
+        await works.ask_rating(tg, chat_id, gid)
     except ai.ProviderError as e:
         log.warning("provayder xato (%s / %s): %s", key, topic, e)
         await _refund(chat_id, charged, tg, key)
@@ -1505,7 +1523,7 @@ async def _run_test_gen(tg: Telegram, chat_id: str, raw: str, *, auto_solo: bool
                 except OSError:
                     pass
         if delivered:
-            await _record(chat_id, "🧠 Test", topic, res or {})
+            await _record(chat_id, "🧠 Test", topic, res or {}, price=charged)
             who = await events.who_by_id(chat_id)
             events.fire(tg, "quiz_start", f"🧠 <b>Quiz boshlandi</b>\n👤 Kim: {who}\n"
                                           f"📍 Qayerda: 🤖 bot (shaxsiy chat)\n"
