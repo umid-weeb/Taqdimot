@@ -267,6 +267,10 @@ async def _on_message(tg: Telegram, db, msg: dict) -> None:
             and await admin.is_admin(db, chat_id)):
         await admin.capture_dm(tg, chat_id, msg)
         return
+    if (chat_type == "private" and admin.PENDING.get(chat_id) == "dm_edit" and not _is_nav(text)
+            and await admin.is_admin(db, chat_id)):
+        await admin.capture_dm_edit(tg, chat_id, msg)
+        return
 
     # balansni to'ldirish: summa yoki chek (rasm / PDF)
     if chat_type == "private" and chat_id in payments.PAY and await payments.on_message(tg, db, chat_id, msg):
@@ -345,6 +349,7 @@ async def _on_message(tg: Telegram, db, msg: dict) -> None:
     elif cmd == "/bekor":
         admin.PENDING.pop(chat_id, None)
         admin.DM.pop(chat_id, None)
+        admin.DM_EDIT.pop(chat_id, None)
         payments.PAY.pop(chat_id, None)
         UPLOAD.pop(chat_id, None)
         FLOW.pop(chat_id, None)

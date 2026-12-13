@@ -172,7 +172,8 @@ class StrictTG:
         return await self._media("animation", chat_id, caption, reply_markup, data=animation)
 
     async def delete_message(self, chat_id, message_id):
-        return {"ok": True}
+        res = self._rec("delete", chat_id, del_of=message_id)
+        return {"ok": True, "result": True} if res.get("ok") else res
 
     async def get_me(self):
         return {"ok": True, "result": {"id": 1, "username": "test_bot"}}
@@ -201,9 +202,13 @@ class StrictTG:
                              file=p.get("photo") or p.get("document"))
         if method == "editMessageCaption":
             cap = p.get("caption") or ""
-            assert len(check_html(cap)) <= 1024, f"caption > 1024"
+            assert len(check_html(cap) if p.get("parse_mode") else cap) <= 1024, "caption > 1024"
             check_markup(p.get("reply_markup"))
             return self._rec("caption", p["chat_id"], caption=cap, reply_markup=p.get("reply_markup"),
+                             edit_of=p.get("message_id"))
+        if method == "editMessageText":           # entities bilan (parse_mode'siz) tahrirlash
+            assert p.get("text", "").strip() and len(p["text"]) <= 4096
+            return self._rec("edit", p["chat_id"], text=p["text"], entities=p.get("entities"),
                              edit_of=p.get("message_id"))
         if method == "getChatMember":
             return {"ok": True, "result": {"status": "member"}}

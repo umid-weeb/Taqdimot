@@ -28,7 +28,7 @@ def env(tmp_path, monkeypatch):
         await dbm.init_db()
     asyncio.run(reset())
     for d in (handler.FLOW, handler.JOB, handler.TGEN, handler.UPLOAD, handler.PENDING_REF, admin.PENDING, payments.PAY,
-              admin.BC_DRAFT, admin.DM, menusync.FRESH, quiz.group_states, quiz.solo_states, quiz.poll_map, dbm._SEEN_CHATS):
+              admin.BC_DRAFT, admin.DM, admin.DM_EDIT, menusync.FRESH, quiz.group_states, quiz.solo_states, quiz.poll_map, dbm._SEEN_CHATS):
         d.clear()
     admin.BC_RUNNING["on"] = False
     settings.invalidate()

@@ -309,3 +309,115 @@ def test_proxy_does_not_attach_after_the_update_ended():
         await proxy.send_message("2001", "Fayl tayyor")              # fon vazifasi keyinroq yuboradi
         assert keyboards_to(tg, "2001") == []
     run(go())
+
+
+# ------------------------------------------------------------------ qisman qidiruv, tahrirlash, o'chirish
+async def _people():
+    await add_user(ADMIN, name="Bosh Admin")
+    await add_user("2001", name="Abdulla Qodiriy", username="abdulla_q")
+    await add_user("2002", name="Nazar Abdumajidov", username="AbdumajidovNazar")
+    await add_user("2003", name="Абдурахмон Олимов")
+    await add_user("2004", name="Vali Karimov", username="vali_k")
+
+
+def test_partial_query_lists_closest_matches_as_buttons():
+    async def go():
+        await _people()
+        async with dbm.Session() as db:
+            found = [u.chat_id for u in await dbm.search_users(db, "abdu")]
+            assert set(found) == {"2001", "2002"} and found[0] == "2001"   # boshidan mos — birinchi
+            assert [u.chat_id for u in await dbm.search_users(db, "абду")] == ["2003"]
+            assert [u.chat_id for u in await dbm.search_users(db, "@vali_k")] == ["2004"]
+            assert [u.chat_id for u in await dbm.search_users(db, "200")][:1] == ["2001"]   # ID boshi
+            assert await dbm.search_users(db, "zzz") == []
+        tg = StrictTG()
+        await send(tg, msg(ADMIN, "✉️ Foydalanuvchiga xabar"), msg(ADMIN, "abdu"))
+        assert set(tg.buttons(ADMIN)) >= {"adm:dm:to:2001", "adm:dm:to:2002"}
+        assert admin.PENDING.get(ADMIN) == "dm_to"
+        await send(tg, cb(ADMIN, "adm:dm:to:2002"))
+        assert admin.DM[ADMIN]["to"] == "2002" and admin.PENDING.get(ADMIN) == "dm_msg"
+        tg.clear()
+        await send(tg, msg(ADMIN, "✉️ Foydalanuvchiga xabar"), msg(ADMIN, "@vali_k"))   # aniq — to'g'ridan-to'g'ri
+        assert admin.DM[ADMIN]["to"] == "2004"
+    run(go())
+
+
+def test_search_section_lists_matches_and_opens_card():
+    async def go():
+        await _people()
+        tg = StrictTG()
+        await send(tg, msg(ADMIN, "🔎 Foydalanuvchi qidirish"), msg(ADMIN, "abdu"))
+        assert {"adm:card:2001", "adm:card:2002"} <= set(tg.buttons(ADMIN))
+        await send(tg, cb(ADMIN, "adm:card:2002"))
+        assert tg.has(ADMIN, "Nazar Abdumajidov") and "adm:dm:to:2002" in tg.buttons(ADMIN)
+    run(go())
+
+
+async def _deliver(tg, text="Salom"):
+    await send(tg, cb(ADMIN, "adm:dm:to:2001"), msg(ADMIN, text), cb(ADMIN, "adm:dm:send"))
+    return [s for s in tg.sent if s["kind"] == "copy"][-1]["mid"]
+
+
+def test_admin_edits_a_delivered_text_message():
+    async def go():
+        await _people()
+        tg = StrictTG()
+        mid = await _deliver(tg, "Salom, ertaga uchrashuv")
+        edit = [b for b in tg.buttons(ADMIN) if b.startswith("adm:dm:ed:")]
+        assert edit == [f"adm:dm:ed:2001:{mid}:t"] and f"adm:dm:del:2001:{mid}" in tg.buttons(ADMIN)
+        await send(tg, cb(ADMIN, edit[0]))
+        assert admin.PENDING.get(ADMIN) == "dm_edit"
+        new = msg(ADMIN, "Salom, uchrashuv indinga", entities=[{"type": "bold", "offset": 0, "length": 5}])
+        await send(tg, new)
+        e = tg.last("2001", "edit")
+        assert e["edit_of"] == mid and e["text"] == "Salom, uchrashuv indinga" and e["entities"][0]["type"] == "bold"
+        assert tg.has(ADMIN, "Tahrirlandi") and admin.PENDING.get(ADMIN) is None
+    run(go())
+
+
+def test_admin_edits_a_media_caption_and_cannot_edit_a_sticker():
+    async def go():
+        await _people()
+        tg = StrictTG()
+        photo = msg(ADMIN, photo=[{"file_id": "P", "file_unique_id": "PU", "width": 8, "height": 6}], caption="Eski")
+        await send(tg, cb(ADMIN, "adm:dm:to:2001"), photo, cb(ADMIN, "adm:dm:send"))
+        mid = tg.last("2001", "copy")["mid"]
+        await send(tg, cb(ADMIN, f"adm:dm:ed:2001:{mid}:c"), msg(ADMIN, "Yangi izoh"))
+        c = tg.last("2001", "caption")
+        assert c["caption"] == "Yangi izoh" and c["edit_of"] == mid
+        await send(tg, cb(ADMIN, "adm:dm:to:2001"), msg(ADMIN, sticker={"file_id": "S", "file_unique_id": "SU"}),
+                   cb(ADMIN, "adm:dm:send"))
+        assert not [b for b in tg.buttons(ADMIN) if b.startswith("adm:dm:ed:")]   # stikerni tahrirlab bo'lmaydi
+        assert [b for b in tg.buttons(ADMIN) if b.startswith("adm:dm:del:")]
+    run(go())
+
+
+def test_admin_deletes_a_delivered_message_and_failures_are_reported():
+    async def go():
+        await _people()
+        tg = StrictTG()
+        mid = await _deliver(tg)
+        await send(tg, cb(ADMIN, f"adm:dm:del:2001:{mid}"))
+        assert tg.last("2001", "delete")["del_of"] == mid and tg.has(ADMIN, "O'chirildi")
+        tg.fail_for["2001"] = {"ok": False, "error_code": 400, "description": "Bad Request: message can't be edited"}
+        await send(tg, cb(ADMIN, f"adm:dm:ed:2001:{mid}:t"), msg(ADMIN, "yangi"))
+        assert tg.has(ADMIN, "Tahrirlanmadi") and tg.has(ADMIN, "48 soat")
+    run(go())
+
+
+def test_wrong_draft_can_be_replaced_before_sending_and_non_admin_cannot_edit():
+    async def go():
+        await _people()
+        tg = StrictTG()
+        await send(tg, cb(ADMIN, "adm:dm:to:2001"), msg(ADMIN, "xato matn"))
+        assert "adm:dm:redo" in tg.buttons(ADMIN)
+        await send(tg, cb(ADMIN, "adm:dm:redo"))
+        assert admin.PENDING.get(ADMIN) == "dm_msg"
+        good = msg(ADMIN, "to'g'ri matn")
+        await send(tg, good, cb(ADMIN, "adm:dm:send"))
+        copies = [s for s in tg.sent if s["kind"] == "copy"]
+        assert len(copies) == 1 and copies[0]["src"] == (ADMIN, good["message"]["message_id"])
+        mid = copies[0]["mid"]
+        await send(tg, cb("2004", f"adm:dm:del:2001:{mid}"), cb("2004", f"adm:dm:ed:2001:{mid}:t"))
+        assert not [s for s in tg.sent if s["kind"] in ("delete", "edit") and s["chat"] == "2001"]
+    run(go())

@@ -255,6 +255,36 @@ async def user_by_query(db: AsyncSession, query: str) -> "User | None":
     return None
 
 
+async def search_users(db: AsyncSession, query: str, limit: int = 8) -> list["User"]:
+    """Qisman qidiruv («abdu» -> Abdulla, Abdumajidov …): ID/username/ism bo'yicha, eng yaqini birinchi.
+
+    Daraja: 0 — aynan mos; 1 — boshidan mos; 2 — ismdagi biror so'z boshidan mos; 3 — ichida bor.
+    Faqat 4 ta ustun o'qiladi (10k foydalanuvchida ham bir necha ms); kichraytirish Python'da — SQLite
+    lower() kirill harflarni kichraytirmaydi."""
+    q = query.strip().lstrip("@").lower()
+    if not q:
+        return []
+    scored: list[tuple[int, int]] = []
+    for uid, cid, un, nm in (await db.execute(select(User.id, User.chat_id, User.username, User.name))).all():
+        cid, un, nm = cid or "", (un or "").lower(), (nm or "").lower()
+        if q in (cid, un, nm):
+            rank = 0
+        elif cid.startswith(q) or un.startswith(q) or nm.startswith(q):
+            rank = 1
+        elif any(w.startswith(q) for w in nm.split()):
+            rank = 2
+        elif q in un or q in nm:
+            rank = 3
+        else:
+            continue
+        scored.append((rank, uid))
+    ids = [uid for _, uid in sorted(scored)[:limit]]
+    if not ids:
+        return []
+    found = {u.id: u for u in (await db.scalars(select(User).where(User.id.in_(ids)))).all()}
+    return [found[i] for i in ids if i in found]
+
+
 async def bump_stats(db: AsyncSession, chat_id: str, *, correct: int = 0, finished: int = 0) -> None:
     u = (await db.scalars(select(User).where(User.chat_id == str(chat_id)))).first()
     if u is None:
