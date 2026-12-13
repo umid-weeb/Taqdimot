@@ -64,9 +64,12 @@ class Telegram:
         return {"ok": False, "description": "tg: urinishlar tugadi"}
 
     async def send_message(self, chat_id: str | int, text: str, *, reply_markup: dict | None = None,
-                           parse_mode: str = "HTML", disable_preview: bool = True) -> dict:
+                           parse_mode: str = "HTML", disable_preview: bool = True,
+                           disable_notification: bool = False) -> dict:
         p: dict[str, Any] = {"chat_id": chat_id, "text": text, "parse_mode": parse_mode,
                              "disable_web_page_preview": disable_preview}
+        if disable_notification:
+            p["disable_notification"] = True
         if reply_markup is not None:
             p["reply_markup"] = reply_markup
         return await self.call("sendMessage", **p)

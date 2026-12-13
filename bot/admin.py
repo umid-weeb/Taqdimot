@@ -29,6 +29,8 @@ PENDING: dict[str, str] = {}
 
 # Reklama qoralamasi (admin bo'yicha): {text, btn_text, url}.
 BC_DRAFT: dict[str, dict] = {}
+# Bitta foydalanuvchiga xabar: admin chat_id -> {"to": chat_id, "from": admin, "mid": message_id}
+DM: dict[str, dict] = {}
 
 # Reklama shablonlari — tanlab, matn/tugma/URL ni tahrirlab yuboriladi.
 # {btn_text, url} bo'sh bo'lsa, xabar tugmasiz (oddiy) yuboriladi.
@@ -65,6 +67,7 @@ NAV: list[tuple[str, str]] = [
     ("📨 Reklama yuborish", "bc"),
     ("👥 Foydalanuvchilar", "users"),
     ("🔎 Foydalanuvchi qidirish", "search"),
+    ("✉️ Foydalanuvchiga xabar", "dm"),
     ("💵 Narxlar", "prices"),
     ("🎁 Referal tizimi", "ref"),
     ("🧩 Xizmatlar", "svc"),
@@ -81,6 +84,11 @@ NAV: list[tuple[str, str]] = [
 ]
 BACK_LABEL = "🔙 Bosh menyu"
 NAV_LABELS: dict[str, str] = {label: key for label, key in NAV}
+# avvalgi versiyalardagi admin tugmalari (panel klaviaturasi yangilanmagan adminlar uchun)
+for _old, _key in (("👤 Adminlar", "admins"), ("📂 Testlarni boshqarish", "tests"), ("📢 Majburiy obuna", "sub"),
+                   ("📣 Reklama yuborish", "bc"), ("🔍 Foydalanuvchi qidirish", "search")):
+    NAV_LABELS.setdefault(_old, _key)
+LEGACY_BACK_LABELS = ("⬅️ Bosh menyu",)
 
 
 def panel_keyboard() -> dict:
@@ -134,6 +142,12 @@ async def open_section(tg: Telegram, db, chat_id: str, section: str) -> None:
     elif section == "search":
         PENDING[str(chat_id)] = "search"
         await tg.send_message(chat_id, "🔍 ID, @username yoki ismni yuboring. Bekor: /bekor")
+        return
+    elif section == "dm":
+        DM.pop(str(chat_id), None)
+        PENDING[str(chat_id)] = "dm_to"
+        await tg.send_message(chat_id, "✉️ <b>Foydalanuvchiga xabar</b>\nKimga? ID, @username yoki ismni yuboring. "
+                                       "Bekor: /bekor")
         return
     elif section == "tests":
         t, kb = _tests_view()
@@ -198,6 +212,7 @@ def _topup_kb(cid: str, blocked: bool = False) -> dict:
         rows.append([{"text": "✅ Blokdan chiqarish" if blocked else "🚫 Bloklash",
                       "callback_data": f"adm:{'unblk' if blocked else 'blk'}:{cid}"}])
     rows.append([{"text": "📜 Balans tarixi", "callback_data": f"adm:led:{cid}"}])
+    rows.append([{"text": "✉️ Xabar yozish", "callback_data": f"adm:dm:to:{cid}"}])
     return {"inline_keyboard": rows}
 
 
@@ -554,6 +569,47 @@ def launch_broadcast(tg: Telegram, chat_id: str, d: dict) -> bool:
 
 
 # ----------------------------------------------------------------- egasining matnli javobi
+async def _dm_ask(tg: Telegram, db, chat_id: str, to: str) -> None:
+    DM[str(chat_id)] = {"to": str(to)}
+    PENDING[str(chat_id)] = "dm_msg"
+    await tg.send_message(chat_id, f"✉️ Kimga: {await events.who_by_id(to)}\n\nEndi xabarni yuboring — matn, rasm, "
+                                   "video, fayl yoki ovozli xabar (aynan shu ko'rinishda yetkaziladi). Bekor: /bekor")
+
+
+async def capture_dm(tg: Telegram, chat_id: str, msg: dict) -> None:
+    """Admin yuborgan xabar — tasdiqdan keyin foydalanuvchiga copyMessage bilan yetkaziladi."""
+    PENDING.pop(str(chat_id), None)
+    d = DM.get(str(chat_id))
+    if not d:
+        return
+    d.update({"from": str(chat_id), "mid": msg.get("message_id")})
+    await tg.send_message(chat_id, f"👆 Shu xabar {await events.who_by_id(d['to'])} ga yuborilsinmi?",
+                          reply_markup={"inline_keyboard": [[{"text": "✅ Yuborish", "callback_data": "adm:dm:send"},
+                                                             {"text": "✖️ Bekor", "callback_data": "adm:dm:cancel"}]]})
+
+
+async def _dm_send(tg: Telegram, db, chat_id: str) -> None:
+    d = DM.pop(str(chat_id), None)          # pop: ikki marta bosilsa ikkinchi xabar ketmaydi
+    if not d or not d.get("mid"):
+        await tg.send_message(chat_id, "ℹ️ Yuboriladigan xabar yo'q (allaqachon yuborilgan yoki bekor qilingan).")
+        return
+    res = await tg.call("copyMessage", chat_id=d["to"], from_chat_id=d["from"], message_id=d["mid"])
+    who = await events.who_by_id(d["to"])
+    if res.get("ok"):
+        log.info("admin %s -> %s xabar yubordi", chat_id, d["to"])
+        await tg.send_message(chat_id, f"✅ Yetkazildi: {who}")
+        return
+    desc = str(res.get("description", ""))
+    if any(g in desc.lower() for g in _GONE):
+        uu = (await db.scalars(select(dbm.User).where(dbm.User.chat_id == d["to"]))).first()
+        if uu is not None:
+            uu.is_stopped = True
+            await db.commit()
+        await tg.send_message(chat_id, f"❌ Yetkazilmadi: {who} botni bloklagan yoki o'chirgan.")
+    else:
+        await tg.send_message(chat_id, f"❌ Yetkazilmadi: {events.esc(desc[:200]) or 'noma`lum xato'}")
+
+
 async def handle_owner_text(tg: Telegram, db, chat_id: str, text: str, msg_id: int | None = None) -> bool:
     """PENDING rejimdagi egadan kelgan matn. True = ishlov berildi."""
     mode = PENDING.get(str(chat_id))
@@ -561,6 +617,7 @@ async def handle_owner_text(tg: Telegram, db, chat_id: str, text: str, msg_id: i
         return False
     if text == "/bekor":
         PENDING.pop(str(chat_id), None)
+        DM.pop(str(chat_id), None)
         await tg.send_message(chat_id, "❌ Bekor qilindi.")
         return True
     if mode.startswith("pay_"):
@@ -642,6 +699,13 @@ async def handle_owner_text(tg: Telegram, db, chat_id: str, text: str, msg_id: i
             d["url"] = val[:300]
         t, kb = _bc_composer_view(chat_id)
         await tg.send_message(chat_id, t, reply_markup=kb)
+        return True
+    if mode == "dm_to":
+        u = await dbm.user_by_query(db, text)
+        if not u:
+            await tg.send_message(chat_id, "❌ Topilmadi. ID, @username yoki ismni qayta yuboring. Bekor: /bekor")
+            return True
+        await _dm_ask(tg, db, chat_id, u.chat_id)
         return True
     if mode == "search":
         PENDING.pop(str(chat_id), None)
@@ -757,6 +821,16 @@ async def handle_callback(tg: Telegram, db, chat_id: str, message_id: int, data:
                                        "Masalan: <b>10000</b> — qo'shish, <b>-3000</b> — ayirish. Bekor: /bekor")
     elif action == "users":
         await tg.edit_message(chat_id, message_id, await _users_view(db), reply_markup=_back())
+    elif action == "dm":
+        sub = p[2] if len(p) > 2 else ""
+        if sub == "to" and len(p) > 3:
+            await _dm_ask(tg, db, chat_id, p[3])
+        elif sub == "send":
+            await _dm_send(tg, db, chat_id)
+        elif sub == "cancel":
+            DM.pop(str(chat_id), None)
+            PENDING.pop(str(chat_id), None)
+            await tg.send_message(chat_id, "❌ Bekor qilindi.")
     elif action == "search":
         PENDING[str(chat_id)] = "search"
         await tg.edit_message(chat_id, message_id, "🔍 ID, @username yoki ismni yuboring:", reply_markup=_back())

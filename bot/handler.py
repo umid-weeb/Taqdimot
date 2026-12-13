@@ -8,7 +8,7 @@ import re
 import time
 
 from bot import (admin, ai, artdirect, author, bundles, config, db as dbm, designs, docs, events, infografika,
-                 krosvord, menu, partner, payments, pptx_build, pricing, quiz, settings, slides, source, titul)
+                 krosvord, menu, menusync, partner, payments, pptx_build, pricing, quiz, settings, slides, source, titul)
 from bot.tg import Telegram
 
 log = logging.getLogger("buyurtma.handler")
@@ -170,6 +170,7 @@ def _is_nav(text: str) -> bool:
         return True
     return (menu.key_for_label(t) is not None
             or t in (menu.ADMIN_LABEL, admin.BACK_LABEL, "🏠 Bosh menyu", "/menu")
+            or t in menu.LEGACY_ADMIN_LABELS or t in admin.LEGACY_BACK_LABELS
             or t in admin.NAV_LABELS)
 
 
@@ -261,6 +262,12 @@ async def _on_message(tg: Telegram, db, msg: dict) -> None:
         await admin.capture_copy(tg, chat_id, msg)
         return
 
+    # admin -> bitta foydalanuvchi: istalgan xabar (tasdiqdan keyin copyMessage)
+    if (chat_type == "private" and admin.PENDING.get(chat_id) == "dm_msg" and not _is_nav(text)
+            and await admin.is_admin(db, chat_id)):
+        await admin.capture_dm(tg, chat_id, msg)
+        return
+
     # balansni to'ldirish: summa yoki chek (rasm / PDF)
     if chat_type == "private" and chat_id in payments.PAY and await payments.on_message(tg, db, chat_id, msg):
         return
@@ -337,6 +344,7 @@ async def _on_message(tg: Telegram, db, msg: dict) -> None:
         await admin.start_broadcast(tg, chat_id)
     elif cmd == "/bekor":
         admin.PENDING.pop(chat_id, None)
+        admin.DM.pop(chat_id, None)
         payments.PAY.pop(chat_id, None)
         UPLOAD.pop(chat_id, None)
         FLOW.pop(chat_id, None)
@@ -370,9 +378,11 @@ async def _on_message(tg: Telegram, db, msg: dict) -> None:
             await tg.send_message(chat_id, "❗ Hozir guruhda test yo'q.")
     elif text in ("/menu", "🏠 Bosh menyu") and is_private:
         await _home(tg, chat_id)
-    elif chat_type == "private" and text == menu.ADMIN_LABEL and await admin.is_admin(db, chat_id):
+    elif (chat_type == "private" and (text == menu.ADMIN_LABEL or text in menu.LEGACY_ADMIN_LABELS)
+          and await admin.is_admin(db, chat_id)):
         await admin.panel(tg, chat_id, db)
-    elif chat_type == "private" and text == admin.BACK_LABEL and await admin.is_admin(db, chat_id):
+    elif (chat_type == "private" and (text == admin.BACK_LABEL or text in admin.LEGACY_BACK_LABELS)
+          and await admin.is_admin(db, chat_id)):
         await _home(tg, chat_id, is_admin=True)
     elif chat_type == "private" and text in admin.NAV_LABELS and await admin.is_admin(db, chat_id):
         await admin.open_section(tg, db, chat_id, admin.NAV_LABELS[text])
@@ -1540,10 +1550,16 @@ async def handle_update(tg: Telegram, update: dict) -> None:
         return
     async with dbm.Session() as db:
         try:
-            if "message" in update:
-                await _on_message(tg, db, update["message"])
-            elif "callback_query" in update:
-                await _on_callback(tg, db, update["callback_query"])
+            if "message" in update or "callback_query" in update:
+                m = update.get("message") or (update["callback_query"].get("message") or {})
+                chat = m.get("chat") or {}
+                # pastki menyu eskirgan bo'lsa — keyingi oddiy javobga ilinadi (/start shart emas; menusync.py)
+                proxy = await menusync.wrap(tg, db, str(chat.get("id") or ""), chat.get("type"))
+                if "message" in update:
+                    await _on_message(proxy or tg, db, update["message"])
+                else:
+                    await _on_callback(proxy or tg, db, update["callback_query"])
+                await menusync.record(db, proxy)
             elif "my_chat_member" in update:
                 await _on_my_chat_member(tg, db, update["my_chat_member"])
             await db.commit()

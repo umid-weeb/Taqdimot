@@ -13,7 +13,7 @@ import sys
 # `bot` paketini topish uchun (buyurtma/ ildizi)
 sys.path.insert(0, __file__.rsplit("/", 1)[0])
 
-from bot import ai, config, db as dbm, canvas3d, designs, images, quiz  # noqa: E402
+from bot import ai, config, db as dbm, canvas3d, designs, images, menusync, quiz  # noqa: E402
 from bot.handler import handle_update        # noqa: E402
 from bot.tg import Telegram                  # noqa: E402
 
@@ -92,6 +92,8 @@ async def run_polling(stop: asyncio.Event | None = None) -> None:
         await tg.call("deleteWebhook", drop_pending_updates=False)
         sched_stop = stop or asyncio.Event()
         sched = asyncio.create_task(quiz.scheduler(tg, sched_stop))   # guruh test deadline'lari
+        # yangi menyu faol foydalanuvchilarga ovozsiz va sekin (≈15/s) — /start bosish shart emas
+        rollout = asyncio.create_task(menusync.rollout(tg))
         try:
             while not (stop and stop.is_set()):
                 r = await tg.call("getUpdates", offset=offset, timeout=25,
@@ -105,6 +107,7 @@ async def run_polling(stop: asyncio.Event | None = None) -> None:
         finally:
             sched_stop.set()
             sched.cancel()
+            rollout.cancel()
             if _TASKS:                   # to'xtashda boshlangan ishlar tugashini qisqa kutamiz
                 await asyncio.wait(list(_TASKS), timeout=30)
     log.info("Bot to'xtadi.")

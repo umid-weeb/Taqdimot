@@ -35,6 +35,19 @@ ALL[SETTINGS["key"]] = SETTINGS["label"]
 # teskari xarita: tugma matni -> key (navigatsiya tugmalari matn yuboradi)
 LABELS: Dict[str, str] = {label: key for key, label in ALL.items()}
 
+# Avvalgi versiyalardagi tugma matnlari (git tarixidan). Menyusi hali yangilanmagan foydalanuvchi eski
+# tugmani bossa — mavzu sifatida yutilmaydi, o'sha xizmat ochiladi. Tugma nomini o'zgartirsangiz,
+# eskisini shu yerga qo'shing.
+LEGACY: Dict[str, str] = {
+    "📊 Taqdimot (Slayd)": "slides:taqdimot", "🖼 Professional slayd": "slides:pro",
+    "🎮 Quiz / Test": "tool:quiz", "📈 Infografika": "tool:infografika", "✍️ Insho / Essey": "tool:insho",
+    "📄 Mustaqil ish": "doc:mustaqil_ish", "📝 Referat": "doc:referat", "🔬 Maqola": "doc:maqola",
+    "🎤 Tezis": "doc:tezis", "💰 Balans": "u:balance", "📁 Mening fayllarim": "u:files", "🆓 Bepul olish": "u:free",
+}
+LEGACY_ADMIN_LABELS = ("🛠 Admin panel",)
+for _label, _key in LEGACY.items():
+    LABELS.setdefault(_label, _key)
+
 
 def main_keyboard(is_admin: bool = False) -> dict:
     """Doimiy pastki navigatsiya paneli (reply-keyboard), 2 ustun."""

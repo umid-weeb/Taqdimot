@@ -117,12 +117,14 @@ class StrictTG:
 
     # ------------------------------------------------------------ Bot API
     @_guard
-    async def send_message(self, chat_id, text, *, reply_markup=None, parse_mode="HTML", disable_preview=True):
+    async def send_message(self, chat_id, text, *, reply_markup=None, parse_mode="HTML", disable_preview=True,
+                           disable_notification=False):
         assert isinstance(text, str) and text.strip(), "bo'sh xabar"
         plain = check_html(text) if parse_mode == "HTML" else text
         assert len(plain) <= 4096, f"matn {len(plain)} > 4096"
         check_markup(reply_markup)
-        return self._rec("message", chat_id, text=text, reply_markup=reply_markup)
+        return self._rec("message", chat_id, text=text, reply_markup=reply_markup,
+                         disable_notification=disable_notification)
 
     @_guard
     async def edit_message(self, chat_id, message_id, text, reply_markup=None, parse_mode="HTML"):

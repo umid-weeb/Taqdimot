@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, Index, Integer, String, Text, func, select, text
+from sqlalchemy import Boolean, DateTime, Index, Integer, String, Text, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -43,6 +43,8 @@ class User(Base):
     correct_answers: Mapped[int] = mapped_column(Integer, default=0)   # quiz: to'g'ri javoblar
     # titul varaq ma'lumotlari (JSON: otm, fakultet, kafedra, yonalish, fan, guruh, fio, rahbar, shahar)
     titul: Mapped[str] = mapped_column(Text, default="")
+    # foydalanuvchidagi pastki menyu versiyasi («main:<hash>» | «main_a:…» | «panel:…» | «none»; bot/menusync.py)
+    menu_ver: Mapped[str] = mapped_column(String(24), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
@@ -166,7 +168,8 @@ async def init_db() -> None:
         # Yengil migratsiya: mavjud «users» jadvaliga yangi ustunlar (create_all ularni qo'shmaydi).
         for col, ddl in (("language", "VARCHAR(8) DEFAULT 'uz'"),
                          ("referred_by", "VARCHAR(32) DEFAULT ''"),
-                         ("titul", "TEXT DEFAULT ''")):
+                         ("titul", "TEXT DEFAULT ''"),
+                         ("menu_ver", "VARCHAR(24) DEFAULT ''")):
             try:
                 await conn.exec_driver_sql(f"ALTER TABLE users ADD COLUMN {col} {ddl}")
             except Exception:  # noqa: BLE001 — ustun allaqachon bor
@@ -238,10 +241,17 @@ async def counts(db: AsyncSession) -> dict:
 async def user_by_query(db: AsyncSession, query: str) -> "User | None":
     """Admin qidiruvi: ID, @username yoki ism bo'yicha."""
     q = query.strip().lstrip("@").lower()
-    rows = (await db.scalars(select(User))).all()
-    for u in rows:
-        if u.chat_id == q or u.tg_user_id == q or (u.username or "").lower() == q or (u.name or "").lower() == q:
-            return u
+    if not q:
+        return None
+    # ID va username (ASCII) — SQL'da; jadval to'liq yuklanmaydi (10k+ foydalanuvchi)
+    u = (await db.scalars(select(User).where(or_(
+        User.chat_id == q, User.tg_user_id == q, func.lower(User.username) == q)).limit(1))).first()
+    if u is not None:
+        return u
+    # ism — Python'da: SQLite lower() faqat ASCII ni kichraytiradi (kirill/«O'» ismlar topilmay qolardi)
+    for uid, name in (await db.execute(select(User.id, User.name))).all():
+        if (name or "").lower() == q:
+            return await db.get(User, uid)
     return None
 
 
