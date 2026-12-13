@@ -750,7 +750,7 @@ async def _mystats(tg: Telegram, db, chat_id: str) -> None:
     if u is None:
         await tg.send_message(chat_id, "Avval /start bosing.")
         return
-    await tg.send_message(chat_id, f"📊 <b>Statistikangiz</b>\n👤 {u.name or '—'}\n📞 {u.phone or 'kiritilmagan'}\n"
+    await tg.send_message(chat_id, f"📊 <b>Statistikangiz</b>\n👤 {events.esc(u.name or '—')}\n📞 {u.phone or 'kiritilmagan'}\n"
                                    f"📝 Tugatgan testlar: {u.tests_passed}\n✅ To'g'ri javoblar: {u.correct_answers} 💫")
 
 
@@ -1019,7 +1019,7 @@ async def _show_settings(tg: Telegram, db, chat_id: str) -> None:
     lang = (getattr(u, "language", "uz") if u else "uz") or "uz"
     joined = u.created_at.strftime("%Y-%m-%d") if (u and u.created_at) else "—"
     txt = (f"⚙️ <b>Sozlamalar</b>\n\n"
-           f"👤 Ism: {u.name if u else '—'}\n"
+           f"👤 Ism: {events.esc(u.name) if (u and u.name) else '—'}\n"
            f"📞 Tel: {u.phone if (u and u.phone) else '—'}\n"
            f"🪙 Balans: {pricing.fmt(u.balance if u else 0)}\n"
            f"📅 Ro'yxatdan: {joined}\n"

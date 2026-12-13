@@ -220,15 +220,15 @@ async def _users_view(db) -> str:
              f"Jami: <b>{c['total']}</b> · faol: <b>{c['active']}</b> · "
              f"bloklangan: {c['blocked']} · botni to'xtatgan: {c['stopped']}", "", "<b>So'nggi 20 ta:</b>"]
     for u in recent:
-        uname = f"@{u.username}" if u.username else "—"
-        lines.append(f"• {u.name or 'Ism yo‘q'} ({uname}) · <code>{u.chat_id}</code> · "
+        uname = events.esc(f"@{u.username}") if u.username else "—"
+        lines.append(f"• {events.esc(u.name or 'Ism yo‘q')} ({uname}) · <code>{u.chat_id}</code> · "
                      f"test {u.tests_passed} · to‘g‘ri {u.correct_answers}")
     return "\n".join(lines)
 
 
 async def user_card(db, u: dbm.User) -> str:
-    uname = f"@{u.username}" if u.username else "—"
-    return (f"👤 <b>Foydalanuvchi</b>\n🆔 <code>{u.chat_id}</code>\n👤 {u.name or '—'}\n🔗 {uname}\n"
+    uname = events.esc(f"@{u.username}") if u.username else "—"
+    return (f"👤 <b>Foydalanuvchi</b>\n🆔 <code>{u.chat_id}</code>\n👤 {events.esc(u.name or '—')}\n🔗 {uname}\n"
             f"📞 {u.phone or 'kiritilmagan'}\n🪙 balans: <b>{pricing.fmt(u.balance or 0)}</b>\n"
             f"📝 testlar: {u.tests_passed} · ✅ to‘g‘ri: {u.correct_answers}\n"
             f"holat: {'🚫 bloklangan' if u.is_blocked else ('⏸ botni to‘xtatgan' if u.is_stopped else '🟢 faol')}")
