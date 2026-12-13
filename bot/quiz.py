@@ -258,15 +258,16 @@ def _fatal(r: dict) -> bool:
 
 
 # ===================== solo test =====================
-async def start_solo(tg: Telegram, user_id: str, filename: str) -> None:
+async def start_solo(tg: Telegram, user_id: str, filename: str) -> int:
+    """Yakka testni boshlaydi. Qaytaradi: savollar soni (0 = boshlanmadi)."""
     path = test_path(filename)
     if path is None:
         await tg.send_message(user_id, "❌ Fayl topilmadi.")
-        return
+        return 0
     questions = load_tests(path)
     if not questions:
         await tg.send_message(user_id, "❌ Bu faylda yaroqli test topilmadi.")
-        return
+        return 0
     random.shuffle(questions)
     questions = questions[:QUESTIONS_COUNT]
     async with _lock:
@@ -275,6 +276,7 @@ async def start_solo(tg: Telegram, user_id: str, filename: str) -> None:
                                 "test_name": filename, "poll_id": None}
     await tg.send_message(user_id, f"🧑‍💻 Yakka test boshlandi! Savollar: {len(questions)} ta 💫")
     await send_solo_poll(tg, user_id)
+    return len(questions)
 
 
 async def send_solo_poll(tg: Telegram, user_id: str) -> None:
@@ -333,15 +335,16 @@ async def finish_solo(tg: Telegram, user_id: str) -> None:
 
 # ===================== guruh test =====================
 async def start_group(tg: Telegram, chat_id: str, filename: str, *, group_title: str = "",
-                      starter: dict | None = None, admin_ids=()) -> None:
+                      starter: dict | None = None, admin_ids=()) -> int:
+    """Guruh testini boshlaydi. Qaytaradi: savollar soni (0 = boshlanmadi yoki allaqachon ketmoqda)."""
     path = test_path(filename)
     if path is None:
         await tg.send_message(chat_id, "❌ Fayl topilmadi.")
-        return
+        return 0
     questions = load_tests(path)
     if not questions:
         await tg.send_message(chat_id, "❌ Bu faylda yaroqli test topilmadi.")
-        return
+        return 0
     random.shuffle(questions)
     questions = questions[:QUESTIONS_COUNT]
     async with _lock:
@@ -360,7 +363,7 @@ async def start_group(tg: Telegram, chat_id: str, filename: str, *, group_title:
         # ikkinchi /start_test birinchisining ballarini o'chirib yuborardi
         await tg.send_message(chat_id, "❗ Bu guruhda test allaqachon ketmoqda. "
                                        "Yangisini boshlash uchun avval /stop_test.")
-        return
+        return 0
     starter = starter or {}
     who = _esc(_display_name(starter, "—"))
     announce = (f"🟦 <b>GURUH TESTI BOSHLANDI</b>\n"
@@ -378,6 +381,7 @@ async def start_group(tg: Telegram, chat_id: str, filename: str, *, group_title:
         if str(aid) != str(chat_id):
             await tg.send_message(aid, note)
     await send_group_poll(tg, chat_id)
+    return len(questions)
 
 
 async def send_group_poll(tg: Telegram, chat_id: str) -> None:

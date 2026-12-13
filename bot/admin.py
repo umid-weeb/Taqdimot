@@ -15,9 +15,11 @@ import os
 import re
 from datetime import datetime, timezone
 
-from sqlalchemy import select
+from datetime import timedelta
 
-from bot import ai, config, db as dbm, pricing, quiz
+from sqlalchemy import func, select
+
+from bot import ai, config, db as dbm, events, pricing, quiz, settings
 from bot.tg import Telegram
 
 log = logging.getLogger("buyurtma.admin")
@@ -59,14 +61,22 @@ async def is_admin(db, chat_id: str | int) -> bool:
 
 # Admin navigatsiya bo'limlari: (tugma matni, bo'lim kaliti). Doimiy pastki panel.
 NAV: list[tuple[str, str]] = [
-    ("🤖 AI provayderlar", "prov"),
-    ("💵 Narxlar", "prices"),
+    ("📊 Statistika", "stats"),
+    ("📨 Reklama yuborish", "bc"),
     ("👥 Foydalanuvchilar", "users"),
     ("🔎 Foydalanuvchi qidirish", "search"),
+    ("💵 Narxlar", "prices"),
+    ("🎁 Referal tizimi", "ref"),
+    ("🧩 Xizmatlar", "svc"),
+    ("📏 Son chegaralari", "limits"),
+    ("🔔 Xabarnomalar", "ev"),
+    ("🫂 Guruhlar", "groups"),
     ("🗂️ Testlarni boshqarish", "tests"),
+    ("🧠 Quiz sozlamalari", "quiz"),
     ("📣 Majburiy obuna", "sub"),
+    ("🤖 AI provayderlar", "prov"),
     ("🛡️ Adminlar", "admins"),
-    ("📨 Reklama yuborish", "bc"),
+    ("⚙️ Boshqa sozlamalar", "misc"),
 ]
 BACK_LABEL = "🔙 Bosh menyu"
 NAV_LABELS: dict[str, str] = {label: key for label, key in NAV}
@@ -92,9 +102,10 @@ async def panel(tg: Telegram, chat_id: str, db=None) -> None:
     if db is not None:
         c = await dbm.counts(db)
         enabled, channels = await quiz.sub_config(db)
+        g = await dbm.chat_counts(db)
         summary = (f"\n👥 {c['total']} · faol {c['active']} · bloklangan {c['blocked']} · to'xtatgan {c['stopped']}"
-                   f"\n📂 testlar: {len(quiz.list_test_files())} · 📢 obuna: {'🟢' if enabled else '🔴'} "
-                   f"({len(channels)} kanal)")
+                   f"\n🫂 guruhlar: {g['active']} faol · 📂 testlar: {len(quiz.list_test_files())} · "
+                   f"📢 obuna: {'🟢' if enabled else '🔴'} ({len(channels)} kanal)")
     await tg.send_message(chat_id, f"🛠 <b>{config.BRAND} — boshqaruv</b>\nBot: <code>{config.masked_token()}</code>{summary}",
                           reply_markup=panel_keyboard())
 
@@ -132,6 +143,14 @@ async def open_section(tg: Telegram, db, chat_id: str, section: str) -> None:
     elif section == "bc":
         await start_broadcast(tg, chat_id)
         return
+    elif section == "stats":
+        t, kb = await _stats_view(db)
+    elif section == "ref":
+        t, kb = await _ref_view(db)
+    elif section == "groups":
+        t, kb = await _groups_view(db)
+    elif section in ("svc", "limits", "ev", "quiz", "misc"):
+        t, kb = await _cfg_view(db, section)
     else:
         return
     await tg.send_message(chat_id, t, reply_markup=kb)
@@ -169,8 +188,13 @@ async def _refresh_ai(db) -> None:
     await ai.refresh_from_db(db)
 
 
-def _topup_kb(cid: str) -> dict:
-    return {"inline_keyboard": [[{"text": "💳 Balansni to'ldirish", "callback_data": f"adm:topup:{cid}"}]]}
+def _topup_kb(cid: str, blocked: bool = False) -> dict:
+    rows = [[{"text": "💳 Balansni o'zgartirish", "callback_data": f"adm:topup:{cid}"}]]
+    if not config.is_owner(cid):
+        rows.append([{"text": "✅ Blokdan chiqarish" if blocked else "🚫 Bloklash",
+                      "callback_data": f"adm:{'unblk' if blocked else 'blk'}:{cid}"}])
+    rows.append([{"text": "📜 Balans tarixi", "callback_data": f"adm:led:{cid}"}])
+    return {"inline_keyboard": rows}
 
 
 # ----------------------------------------------------------------- narxlar
@@ -249,6 +273,126 @@ async def _admins_view(db) -> tuple[str, dict]:
     return "\n".join(lines), _with_back(rows)
 
 
+# ----------------------------------------------------------------- sozlamalar (umumiy ro'yxatdan)
+_CFG_TITLE = {"svc": "🧩 <b>Xizmatlar</b>\nO'chirilgan xizmat menyuda qoladi, lekin bosilganda «vaqtincha o'chirilgan» deydi.",
+              "limits": "📏 <b>Son chegaralari</b>\nFoydalanuvchi so'raydigan son (slayd, savol, so'z, bet) shu oraliqda bo'ladi.",
+              "ev": "🔔 <b>Admin xabarnomalari</b>\nQaysi hodisalar haqida xabar kelsin. Log-chat berilsa, hammasi o'sha yerga.",
+              "quiz": "🧠 <b>Quiz sozlamalari</b>\n«Test yaratish» narxi — «💵 Narxlar» bo'limida.",
+              "misc": "⚙️ <b>Boshqa sozlamalar</b>",
+              "ref": "🎁 <b>Referal tizimi</b>"}
+_IDX = {spec.key: i for i, spec in enumerate(settings.SPECS)}
+
+
+def _cfg_rows(cur: dict, group: str) -> tuple[list[str], list]:
+    lines, rows, pair = [], [], []
+    for spec in settings.SPECS:
+        if spec.group != group:
+            continue
+        val = cur.get(spec.key, spec.default)
+        lines.append(f"• {spec.label}: <b>{settings.show(spec, val)}</b>")
+        i = _IDX[spec.key]
+        if spec.kind == "bool":
+            btn = {"text": ("🟢 " if val else "🔴 ") + spec.label[:28], "callback_data": f"adm:cfg:t:{i}"}
+        else:
+            btn = {"text": f"✏️ {spec.label[:30]}", "callback_data": f"adm:cfg:e:{i}"}
+        pair.append(btn)
+        if len(pair) == (2 if group in ("limits", "svc", "ev") else 1):
+            rows.append(pair)
+            pair = []
+    if pair:
+        rows.append(pair)
+    return lines, rows
+
+
+async def _cfg_view(db, group: str) -> tuple[str, dict]:
+    cur = await settings.get_all(db)
+    lines, rows = _cfg_rows(cur, group)
+    return _CFG_TITLE.get(group, "⚙️") + "\n\n" + "\n".join(lines), _with_back(rows)
+
+
+async def _ref_view(db) -> tuple[str, dict]:
+    cur = await settings.get_all(db)
+    lines, rows = _cfg_rows(cur, "ref")
+    invited = int(await db.scalar(select(func.count()).select_from(dbm.User).where(dbm.User.referred_by != "")) or 0)
+    paid = int(await db.scalar(select(func.coalesce(func.sum(dbm.Ledger.amount), 0))
+                               .where(dbm.Ledger.kind == "referral")) or 0)
+    top = (await db.execute(select(dbm.User.referred_by, func.count().label("n")).where(dbm.User.referred_by != "")
+                            .group_by(dbm.User.referred_by).order_by(func.count().desc()).limit(10))).all()
+    tops = []
+    for i, (cid, n) in enumerate(top, 1):
+        u = (await db.scalars(select(dbm.User).where(dbm.User.chat_id == cid))).first()
+        nm = events.esc((u.name if u else "") or "—")
+        tops.append(f"{i}. {nm} · <code>{cid}</code> — <b>{n}</b>")
+    text = (_CFG_TITLE["ref"] + "\n\n" + "\n".join(lines) +
+            f"\n\n👥 Taklif orqali kelganlar: <b>{invited}</b>\n🪙 Jami bonus: <b>{pricing.fmt(paid)}</b>"
+            "\n\n🏆 <b>Eng faol taklif qiluvchilar</b>\n" + ("\n".join(tops) or "—"))
+    return text, _with_back(rows)
+
+
+async def _groups_view(db) -> tuple[str, dict]:
+    g = await dbm.chat_counts(db)
+    rows_db = (await db.scalars(select(dbm.Chat).where(dbm.Chat.is_active.is_(True))
+                                .order_by(dbm.Chat.updated_at.desc()).limit(30))).all()
+    lines = ["🫂 <b>Guruhlar</b>", f"Faol: <b>{g['active']}</b> · jami ko'rilgan: {g['total']}",
+             "<i>Bot qo'shilgan guruh shu ro'yxatga qo'shilganda yoki u yerda keyingi xabar yozilganda tushadi.</i>",
+             ""]
+    for c in rows_db:
+        uname = f" @{c.username}" if c.username else ""
+        lines.append(f"• {events.esc(c.title or '—')}{events.esc(uname)} · <code>{c.chat_id}</code> · quiz {c.quizzes}")
+    rows = [[{"text": "📨 Guruhlarga reklama", "callback_data": "adm:bc:target:groups"}]]
+    return "\n".join(lines)[:3900], _with_back(rows)
+
+
+def _since(days: int):
+    return datetime.now(timezone.utc) - timedelta(days=days)
+
+
+async def _sum(db, kind: str, days: int | None = None) -> int:
+    q = select(func.coalesce(func.sum(dbm.Ledger.amount), 0)).where(dbm.Ledger.kind == kind)
+    if days is not None:
+        q = q.where(dbm.Ledger.created_at >= _since(days))
+    return int(await db.scalar(q) or 0)
+
+
+async def _stats_view(db) -> tuple[str, dict]:
+    c = await dbm.counts(db)
+    g = await dbm.chat_counts(db)
+    new1 = int(await db.scalar(select(func.count()).select_from(dbm.User).where(dbm.User.created_at >= _since(1))) or 0)
+    new7 = int(await db.scalar(select(func.count()).select_from(dbm.User).where(dbm.User.created_at >= _since(7))) or 0)
+    gen1 = int(await db.scalar(select(func.count()).select_from(dbm.Generation)
+                               .where(dbm.Generation.created_at >= _since(1))) or 0)
+    gen_all = int(await db.scalar(select(func.count()).select_from(dbm.Generation)) or 0)
+    kinds = (await db.execute(select(dbm.Generation.kind, func.count()).group_by(dbm.Generation.kind)
+                              .order_by(func.count().desc()).limit(8))).all()
+    rev = {d: -(await _sum(db, "charge", d)) - (await _sum(db, "refund", d)) for d in (1, 7, None)}
+    top = await _sum(db, "topup")
+    bal = int(await db.scalar(select(func.coalesce(func.sum(dbm.User.balance), 0))) or 0)
+    lines = ["📊 <b>Statistika</b>", "",
+             f"👥 Foydalanuvchilar: <b>{c['total']}</b> (faol {c['active']}, bloklangan {c['blocked']}, "
+             f"to'xtatgan {c['stopped']})",
+             f"🆕 Yangi: bugun <b>{new1}</b> · 7 kun <b>{new7}</b>",
+             f"🫂 Faol guruhlar: <b>{g['active']}</b>",
+             f"📄 Yaratilgan ishlar: bugun <b>{gen1}</b> · jami <b>{gen_all}</b>"]
+    lines += [f"   • {events.esc(k)}: {n}" for k, n in kinds]
+    lines += ["", f"💵 Tushum (yechilgan − qaytarilgan): bugun <b>{pricing.fmt(rev[1])}</b> · "
+              f"7 kun <b>{pricing.fmt(rev[7])}</b> · jami <b>{pricing.fmt(rev[None])}</b>",
+              f"💳 Admin to'ldirgan: <b>{pricing.fmt(top)}</b>",
+              f"🪙 Foydalanuvchilar balansi jami: <b>{pricing.fmt(bal)}</b>"]
+    return "\n".join(lines), _with_back([[{"text": "🔄 Yangilash", "callback_data": "adm:stats"}]])
+
+
+async def _ledger_view(db, cid: str) -> str:
+    rows = (await db.scalars(select(dbm.Ledger).where(dbm.Ledger.chat_id == str(cid))
+                             .order_by(dbm.Ledger.id.desc()).limit(15))).all()
+    names = {"charge": "yechildi", "refund": "qaytarildi", "topup": "to'ldirildi", "referral": "referal"}
+    out = [f"📜 <b>Balans tarixi</b> · <code>{events.esc(cid)}</code>"]
+    for r in rows:
+        when = r.created_at.strftime("%m-%d %H:%M") if r.created_at else ""
+        out.append(f"<code>{when}</code> {'+' if r.amount > 0 else '−'}{pricing.fmt(abs(r.amount))} · "
+                   f"{names.get(r.kind, r.kind)} {events.esc(pricing.label_of(r.service)) if r.service else ''}")
+    return "\n".join(out if rows else out + ["—"])
+
+
 # ----------------------------------------------------------------- reklama
 def _bc_templates_view() -> tuple[str, dict]:
     rows = [[{"text": t["name"], "callback_data": f"adm:bc:tpl:{i}"}] for i, t in enumerate(BC_TEMPLATES)]
@@ -256,19 +400,36 @@ def _bc_templates_view() -> tuple[str, dict]:
             "yuborasiz:", _with_back(rows))
 
 
+_TARGETS = {"users": "👤 Foydalanuvchilar", "groups": "🫂 Guruhlar", "all": "👥 Hammasi"}
+_NEXT_TARGET = {"users": "groups", "groups": "all", "all": "users"}
+_BC_TASKS: set[asyncio.Task] = set()
+BC_RUNNING: dict[str, bool] = {"on": False}
+
+
+def _draft(chat_id) -> dict:
+    return BC_DRAFT.setdefault(str(chat_id), {"text": "", "btn_text": "", "url": "", "target": "users", "copy": None})
+
+
 def _bc_composer_view(chat_id: str) -> tuple[str, dict]:
-    d = BC_DRAFT.get(str(chat_id)) or {"text": "", "btn_text": "", "url": ""}
+    d = _draft(chat_id)
     btn = d.get("btn_text") or "—"
     url = d.get("url") or "—"
-    preview = (f"👁 <b>Ko'rinishi:</b>\n\n{d.get('text') or '<i>(matn yo‘q)</i>'}\n"
+    target = d.get("target") or "users"
+    if d.get("copy"):
+        body = f"📎 <b>Nusxa:</b> siz yuborgan xabar (#{d['copy']['mid']}) — rasm/video/matn o'zgarishsiz ketadi."
+    else:
+        body = d.get("text") or "<i>(matn yo‘q)</i>"
+    preview = (f"👁 <b>Ko'rinishi:</b>\n\n{body}\n"
                f"{('🔘 [ ' + d['btn_text'] + ' ]') if d.get('btn_text') and d.get('url') else ''}\n\n"
-               f"— — —\n✏️ Matn, 🔗 tugma matni, 🌐 havolani o'zgartiring:")
+               f"🎯 Kimga: <b>{_TARGETS[target]}</b>\n— — —\nMatn, tugma, havola va qabul qiluvchilarni tanlang:")
     rows = [
-        [{"text": "✏️ Matn", "callback_data": "adm:bc:edit:text"}],
+        [{"text": "✏️ Matn", "callback_data": "adm:bc:edit:text"},
+         {"text": "📎 Istalgan xabar (rasm/video)", "callback_data": "adm:bc:copy"}],
         [{"text": f"🔗 Tugma: {btn[:20]}", "callback_data": "adm:bc:edit:btn"},
          {"text": f"🌐 URL: {url[:18]}", "callback_data": "adm:bc:edit:url"}],
-        [{"text": "🚫 Tugmasiz qilish", "callback_data": "adm:bc:nobtn"}],
-        [{"text": "✅ Hammaga yuborish", "callback_data": "adm:bc:send"}],
+        [{"text": "🚫 Tugmasiz qilish", "callback_data": "adm:bc:nobtn"},
+         {"text": f"🎯 {_TARGETS[target]}", "callback_data": "adm:bc:tg"}],
+        [{"text": "✅ Yuborishga tayyorlash", "callback_data": "adm:bc:send"}],
     ]
     return preview, _with_back(rows, "adm:bc")
 
@@ -278,38 +439,104 @@ async def start_broadcast(tg: Telegram, chat_id: str) -> None:
     await tg.send_message(chat_id, t, reply_markup=kb)
 
 
-async def run_broadcast(tg: Telegram, by_chat_id: str, text: str, reply_markup: dict | None = None) -> dict:
+async def capture_copy(tg: Telegram, chat_id: str, msg: dict) -> None:
+    """Admin yuborgan istalgan xabar reklama sifatida eslab qolinadi (copyMessage bilan tarqatiladi)."""
+    PENDING.pop(str(chat_id), None)
+    d = _draft(chat_id)
+    d["copy"] = {"from": str(chat_id), "mid": msg.get("message_id")}
+    t, kb = _bc_composer_view(chat_id)
+    await tg.send_message(chat_id, "✅ Xabar qabul qilindi.\n\n" + t, reply_markup=kb)
+
+
+async def _recipients(target: str) -> tuple[list[str], list[str]]:
     async with dbm.Session() as db:
-        users = (await db.scalars(
-            select(dbm.User).where(dbm.User.is_blocked.is_(False), dbm.User.is_stopped.is_(False)))).all()
-        rec = dbm.Broadcast(by_chat_id=str(by_chat_id), text=text, total=len(users))
+        users: list[str] = []
+        groups: list[str] = []
+        if target in ("users", "all"):
+            users = list((await db.scalars(select(dbm.User.chat_id).where(
+                dbm.User.is_blocked.is_(False), dbm.User.is_stopped.is_(False)))).all())
+        if target in ("groups", "all"):
+            groups = list((await db.scalars(select(dbm.Chat.chat_id).where(dbm.Chat.is_active.is_(True)))).all())
+    return users, groups
+
+
+_GONE = ("blocked", "deactivated", "chat not found", "kicked", "not a member", "upgraded to a supergroup",
+         "have no rights", "not enough rights", "bot was removed")
+
+
+async def run_broadcast(tg: Telegram, by_chat_id: str, text: str, reply_markup: dict | None = None,
+                        target: str = "users", copy: dict | None = None) -> dict:
+    """Reklamani yuboradi (fon vazifadan chaqiriladi). Yetib bormagan va botni bloklagan/chiqargan
+    foydalanuvchi va guruhlar belgilab qo'yiladi — keyingi safar ularga urinilmaydi."""
+    users, groups = await _recipients(target)
+    async with dbm.Session() as db:
+        rec = dbm.Broadcast(by_chat_id=str(by_chat_id), text=(text or f"[copy {copy}]")[:4000],
+                            total=len(users) + len(groups))
         db.add(rec)
         await db.flush()
         rec_id = rec.id
         await db.commit()
     sent = failed = 0
-    stopped: list[str] = []
-    for i, u in enumerate(users):
-        res = await tg.send_message(u.chat_id, text, reply_markup=reply_markup)
+    gone_users: list[str] = []
+    gone_groups: list[str] = []
+    stats = {"users": 0, "groups": 0}
+    for i, (kind, cid) in enumerate([("users", u) for u in users] + [("groups", g) for g in groups]):
+        if copy:
+            params = {"chat_id": cid, "from_chat_id": copy["from"], "message_id": copy["mid"]}
+            if reply_markup:
+                params["reply_markup"] = reply_markup
+            res = await tg.call("copyMessage", **params)
+        else:
+            res = await tg.send_message(cid, text, reply_markup=reply_markup)
         if res.get("ok"):
             sent += 1
+            stats[kind] += 1
         else:
             failed += 1
             d = str(res.get("description", "")).lower()
-            if "blocked" in d or "deactivated" in d or "chat not found" in d:
-                stopped.append(u.chat_id)
+            if res.get("error_code") == 403 or any(x in d for x in _GONE):
+                (gone_users if kind == "users" else gone_groups).append(cid)
         if i % 20 == 19:
             await asyncio.sleep(1.0)
     async with dbm.Session() as db:
-        for cid in stopped:
+        for cid in gone_users:
             uu = (await db.scalars(select(dbm.User).where(dbm.User.chat_id == cid))).first()
             if uu is not None:
                 uu.is_stopped = True
+        for cid in gone_groups:
+            await dbm.deactivate_chat(db, cid)
         rec = await db.get(dbm.Broadcast, rec_id)
         if rec is not None:
             rec.sent, rec.failed, rec.finished_at = sent, failed, datetime.now(timezone.utc)
         await db.commit()
-    return {"total": len(users), "sent": sent, "failed": failed}
+    return {"total": len(users) + len(groups), "sent": sent, "failed": failed,
+            "users": stats["users"], "groups": stats["groups"]}
+
+
+async def _broadcast_job(tg: Telegram, chat_id: str, d: dict) -> None:
+    try:
+        rm = {"inline_keyboard": [[{"text": d["btn_text"], "url": d["url"]}]]} if d.get("btn_text") and d.get("url") \
+            else None
+        r = await run_broadcast(tg, chat_id, d.get("text", ""), reply_markup=rm, target=d.get("target", "users"),
+                                copy=d.get("copy"))
+        await tg.send_message(chat_id, f"✅ <b>Reklama yakunlandi</b>\nJami {r['total']} · yetkazildi {r['sent']} "
+                                       f"(👤 {r['users']}, 🫂 {r['groups']}) · yetmadi {r['failed']}.")
+    except Exception as e:  # noqa: BLE001
+        log.exception("reklama xato")
+        await tg.send_message(chat_id, f"⚠️ Reklama to'xtadi: {type(e).__name__}")
+    finally:
+        BC_RUNNING["on"] = False
+
+
+def launch_broadcast(tg: Telegram, chat_id: str, d: dict) -> bool:
+    """Fon vazifa: admin chati qotmaydi (10k foydalanuvchiga ~10 daqiqa). Bir vaqtda faqat bittasi."""
+    if BC_RUNNING["on"]:
+        return False
+    BC_RUNNING["on"] = True
+    t = asyncio.get_running_loop().create_task(_broadcast_job(tg, chat_id, dict(d)))
+    _BC_TASKS.add(t)
+    t.add_done_callback(_BC_TASKS.discard)
+    return True
 
 
 # ----------------------------------------------------------------- egasining matnli javobi
@@ -365,13 +592,30 @@ async def handle_owner_text(tg: Telegram, db, chat_id: str, text: str, msg_id: i
             t, kb = await _prices_view(db)
             await tg.send_message(chat_id, t, reply_markup=kb)
         return True
+    if mode.startswith("cfg:"):
+        PENDING.pop(str(chat_id), None)
+        try:
+            spec = settings.SPECS[int(mode.split(":", 1)[1])]
+        except (ValueError, IndexError):
+            return True
+        try:
+            val = await settings.set_value(db, spec.key, text)
+        except ValueError as e:
+            await tg.send_message(chat_id, f"❌ {spec.label}: {events.esc(e)}. Qayta urinib ko'ring.")
+            return True
+        log.info("admin %s sozlama: %s = %r", chat_id, spec.key, val)
+        await tg.send_message(chat_id, f"✅ {spec.label}: <b>{settings.show(spec, val)}</b>")
+        t, kb = await (_ref_view(db) if spec.group == "ref" else _cfg_view(db, spec.group))
+        await tg.send_message(chat_id, t, reply_markup=kb)
+        return True
     if mode.startswith("bc_"):
         field = mode.split("_", 1)[1]  # text | btn | url
         PENDING.pop(str(chat_id), None)
-        d = BC_DRAFT.setdefault(str(chat_id), {"text": "", "btn_text": "", "url": ""})
+        d = _draft(chat_id)
         val = text.strip()
         if field == "text":
             d["text"] = val[:3500]
+            d["copy"] = None
         elif field == "btn":
             d["btn_text"] = val[:40]
         elif field == "url":
@@ -388,7 +632,7 @@ async def handle_owner_text(tg: Telegram, db, chat_id: str, text: str, msg_id: i
         if not u:
             await tg.send_message(chat_id, "❌ Topilmadi.")
             return True
-        await tg.send_message(chat_id, await user_card(db, u), reply_markup=_topup_kb(u.chat_id))
+        await tg.send_message(chat_id, await user_card(db, u), reply_markup=_topup_kb(u.chat_id, u.is_blocked))
         return True
     if mode.startswith("topup:"):
         cid = mode.split(":", 1)[1]
@@ -398,12 +642,14 @@ async def handle_owner_text(tg: Telegram, db, chat_id: str, text: str, msg_id: i
             await tg.send_message(chat_id, "❌ Summa — butun son, so'mda (masalan 10000; ayirish uchun -3000).")
             return True
         amount = int(raw)
-        ok, bal = await pricing.topup(db, cid, amount)
+        ok, bal = await pricing.topup(db, cid, amount, by=str(chat_id))
         if not ok:
             await tg.send_message(chat_id, f"❌ Bajarilmadi: foydalanuvchi topilmadi yoki balans manfiyga tushadi "
                                            f"(hozir {pricing.fmt(bal)}).")
             return True
         log.info("admin %s balans o'zgartirdi: %s %+d → %d", chat_id, cid, amount, bal)
+        events.fire(tg, "topup", f"💳 <b>Balans o'zgartirildi</b>: {'+' if amount > 0 else '−'}{pricing.fmt(abs(amount))}"
+                                 f" → {pricing.fmt(bal)}\n👤 {await events.who_by_id(cid)}\n🛠 Admin: <code>{chat_id}</code>")
         await tg.send_message(chat_id, f"✅ <code>{cid}</code> balansi {'+' if amount > 0 else '−'}"
                                        f"{pricing.fmt(abs(amount))} → <b>{pricing.fmt(bal)}</b>")
         if amount > 0:
@@ -548,7 +794,8 @@ async def handle_callback(tg: Telegram, db, chat_id: str, message_id: int, data:
         i = int(p[3])
         if 0 <= i < len(BC_TEMPLATES):
             tpl = BC_TEMPLATES[i]
-            BC_DRAFT[str(chat_id)] = {"text": tpl["text"], "btn_text": tpl["btn_text"], "url": tpl["url"]}
+            d = _draft(chat_id)
+            d.update({"text": tpl["text"], "btn_text": tpl["btn_text"], "url": tpl["url"], "copy": None})
         t, kb = _bc_composer_view(chat_id)
         await tg.edit_message(chat_id, message_id, t, reply_markup=kb)
     elif action == "bc" and p[2] == "edit" and len(p) == 4:
@@ -562,24 +809,73 @@ async def handle_callback(tg: Telegram, db, chat_id: str, message_id: int, data:
         t, kb = _bc_composer_view(chat_id)
         await tg.edit_message(chat_id, message_id, t, reply_markup=kb)
     elif action == "bc" and p[2] == "nobtn":
-        d = BC_DRAFT.setdefault(str(chat_id), {"text": "", "btn_text": "", "url": ""})
+        d = _draft(chat_id)
         d["btn_text"] = d["url"] = ""
         t, kb = _bc_composer_view(chat_id)
         await tg.edit_message(chat_id, message_id, t, reply_markup=kb)
+    elif action == "bc" and p[2] == "tg":
+        d = _draft(chat_id)
+        d["target"] = _NEXT_TARGET.get(d.get("target", "users"), "users")
+        t, kb = _bc_composer_view(chat_id)
+        await tg.edit_message(chat_id, message_id, t, reply_markup=kb)
+    elif action == "bc" and p[2] == "target" and len(p) == 4 and p[3] in _TARGETS:
+        _draft(chat_id)["target"] = p[3]
+        t, kb = _bc_templates_view()
+        await tg.send_message(chat_id, f"🎯 Qabul qiluvchi: <b>{_TARGETS[p[3]]}</b>.\n\n" + t, reply_markup=kb)
+    elif action == "bc" and p[2] == "copy":
+        PENDING[str(chat_id)] = "bc_copy"
+        await tg.edit_message(chat_id, message_id, "📎 Reklama sifatida <b>istalgan xabarni</b> yuboring — rasm, "
+                              "video, fayl yoki formatlangan matn. U o'zgarishsiz tarqatiladi. Bekor: /bekor",
+                              reply_markup=_back("adm:bc:back"))
     elif action == "bc" and p[2] == "send":
-        d = BC_DRAFT.get(str(chat_id)) or {}
-        if not (d.get("text") or "").strip():
-            await tg.edit_message(chat_id, message_id, "❌ Matn bo'sh. Avval «✏️ Matn» ni to'ldiring.",
+        d = _draft(chat_id)
+        if not d.get("copy") and not (d.get("text") or "").strip():
+            await tg.edit_message(chat_id, message_id, "❌ Matn bo'sh. Avval «✏️ Matn» ni to'ldiring yoki xabar yuboring.",
                                   reply_markup=_back("adm:bc:back"))
             return True
-        rm = None
-        if d.get("btn_text") and d.get("url"):
-            rm = {"inline_keyboard": [[{"text": d["btn_text"], "url": d["url"]}]]}
-        await tg.edit_message(chat_id, message_id, "📣 Yuborilyapti…")
-        r = await run_broadcast(tg, chat_id, d["text"], reply_markup=rm)
+        users, groups = await _recipients(d.get("target", "users"))
+        await tg.edit_message(chat_id, message_id,
+                              f"📣 <b>Tasdiqlang</b>\n👤 {len(users)} foydalanuvchi · 🫂 {len(groups)} guruh\n"
+                              f"Jami: <b>{len(users) + len(groups)}</b> ta chatga yuboriladi.",
+                              reply_markup={"inline_keyboard": [
+                                  [{"text": "✅ Ha, yuborish", "callback_data": "adm:bc:go"}],
+                                  [{"text": "⬅️ Tahrirlash", "callback_data": "adm:bc:back"}]]})
+    elif action == "bc" and p[2] == "go":
+        d = BC_DRAFT.get(str(chat_id)) or {}
+        if not d.get("copy") and not (d.get("text") or "").strip():
+            return True
+        if not launch_broadcast(tg, chat_id, d):
+            await tg.edit_message(chat_id, message_id, "⏳ Boshqa reklama hali yuborilmoqda. Tugashini kuting.",
+                                  reply_markup=_back())
+            return True
         BC_DRAFT.pop(str(chat_id), None)
-        await tg.send_message(chat_id, f"✅ Tayyor. Jami {r['total']}, yuborildi {r['sent']}, yetmadi {r['failed']}.",
+        await tg.edit_message(chat_id, message_id, "📣 Yuborish boshlandi (fon rejimida). Tugagach hisobot keladi.",
                               reply_markup=_back())
+    elif action == "cfg" and len(p) == 4 and p[3].isdigit() and int(p[3]) < len(settings.SPECS):
+        spec = settings.SPECS[int(p[3])]
+        if p[2] == "t" and spec.kind == "bool":
+            await settings.toggle(db, spec.key)
+            t, kb = await (_ref_view(db) if spec.group == "ref" else _cfg_view(db, spec.group))
+            await tg.edit_message(chat_id, message_id, t, reply_markup=kb)
+        elif p[2] == "e":
+            PENDING[str(chat_id)] = f"cfg:{p[3]}"
+            cur = await settings.get(db, spec.key)
+            rng = f" ({spec.lo}–{spec.hi})" if spec.kind == "int" else ""
+            await tg.send_message(chat_id, f"✏️ <b>{spec.label}</b>{rng}\nHozir: <b>{settings.show(spec, cur)}</b>\n"
+                                           f"{spec.hint + chr(10) if spec.hint else ''}Yangi qiymatni yuboring. Bekor: /bekor")
+    elif action in ("blk", "unblk") and len(p) == 3 and p[2].lstrip("-").isdigit():
+        if config.is_owner(p[2]):
+            return True
+        ok = await dbm.set_blocked(db, p[2], action == "blk")
+        u = (await db.scalars(select(dbm.User).where(dbm.User.chat_id == p[2]))).first()
+        if ok and u is not None:
+            log.info("admin %s %s: %s", chat_id, action, p[2])
+            await tg.edit_message(chat_id, message_id, await user_card(db, u), reply_markup=_topup_kb(u.chat_id, u.is_blocked))
+    elif action == "led" and len(p) == 3:
+        await tg.send_message(chat_id, await _ledger_view(db, p[2]), reply_markup=_back())
+    elif action == "stats":
+        t, kb = await _stats_view(db)
+        await tg.edit_message(chat_id, message_id, t, reply_markup=kb)
     else:
         return False
     return True

@@ -42,6 +42,8 @@ def _chat_of(upd: dict) -> str:
         cq = upd["callback_query"]
         chat = ((cq.get("message") or {}).get("chat") or {}).get("id")
         return str(chat if chat is not None else (cq.get("from") or {}).get("id", ""))
+    if "my_chat_member" in upd:
+        return str((upd["my_chat_member"].get("chat") or {}).get("id", ""))
     if "poll_answer" in upd:
         return "u" + str((upd["poll_answer"].get("user") or {}).get("id", ""))
     return ""
@@ -93,7 +95,7 @@ async def run_polling(stop: asyncio.Event | None = None) -> None:
         try:
             while not (stop and stop.is_set()):
                 r = await tg.call("getUpdates", offset=offset, timeout=25,
-                                  allowed_updates=["message", "callback_query", "poll_answer"])
+                                  allowed_updates=["message", "callback_query", "poll_answer", "my_chat_member"])
                 if not r.get("ok"):
                     await asyncio.sleep(3)
                     continue

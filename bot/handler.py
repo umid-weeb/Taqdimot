@@ -7,8 +7,8 @@ import os
 import re
 import time
 
-from bot import (admin, ai, artdirect, bundles, config, db as dbm, designs, docs, infografika, krosvord, titul,
-                 menu, partner, pptx_build, pricing, quiz, slides)
+from bot import (admin, ai, artdirect, author, bundles, config, db as dbm, designs, docs, events, infografika,
+                 krosvord, menu, partner, pptx_build, pricing, quiz, settings, slides, source, titul)
 from bot.tg import Telegram
 
 log = logging.getLogger("buyurtma.handler")
@@ -16,17 +16,20 @@ log = logging.getLogger("buyurtma.handler")
 # Test yuklash holati (private): chat_id -> {"step", "file_bytes", ...}
 UPLOAD: dict[str, dict] = {}
 
-# Taqdimot generatsiyasi holati (private): chat_id -> {"key": "slides:...", "style": "..."}
-GEN: dict[str, dict] = {}
+# Yagona buyurtma oqimi (wizard) holati — har xizmat uchun bir xil qadamlar:
+#   xizmat -> manba (mavzu | .docx) -> mavzu/fayl -> ism (taqdimot) -> son -> [dizayn | titul] -> to'lov -> generatsiya.
+# chat_id -> {"key", "step", "topic", "src_text", "src_name", "author", "count", "design", ...}
+FLOW: dict[str, dict] = {}
+# Dizayn karuseli eski nom bilan ham ishlaydi (bitta lug'at).
+GEN = FLOW
 
-# Vosita/hujjat generatsiyasi holati (mavzu kutilmoqda): chat_id -> {"key": "tool:...|doc:..."}
+# Sozlamalar → «🎓 Titul» tahriri (mavzu kutilmaydi): chat_id -> {"step": "titul_edit"}
 JOB: dict[str, dict] = {}
 
 # AI test yaratish holati (admin mavzu kutilmoqda): chat_id -> True
 TGEN: dict[str, bool] = {}
 
-# Foydalanuvchi o'zi test yaratmoqchi (mavzu kutilmoqda): chat_id -> True.
-# Admin TGEN'idan farqi: tayyor testni darhol yechishga o'tkazadi, umumiy bankka qo'shmaydi.
+# Eski nom (foydalanuvchi test yaratishi endi FLOW orqali «tool:quiz» kaliti bilan).
 UGEN: dict[str, bool] = {}
 
 # Deep-link orqali kelgan taklif (referral): yangi user chat_id -> taklif qilgan chat_id
@@ -113,12 +116,8 @@ USER_BUSY = ("⚠️ Hurmatli mijoz, xizmatda vaqtincha texnik nosozlik yuz berd
 
 
 async def _notify_admins(tg: Telegram, detail: str) -> None:
-    """Texnik xatoni faqat adminlarga yuboradi (mijoz ko'rmaydi)."""
-    for cid in config.ADMIN_CHAT_IDS:
-        try:
-            await tg.send_message(cid, f"🛠 <b>Texnik xato (admin)</b>\n{detail}")
-        except Exception:  # noqa: BLE001
-            log.warning("admin xabari yuborilmadi: %s", cid)
+    """Texnik xatoni faqat adminlarga (.env + panel) yoki log-chatga yuboradi (mijoz ko'rmaydi)."""
+    await events.send(tg, "error", f"🛠 <b>Texnik xato (admin)</b>\n{events.esc(detail)}")
 
 # Guruhdagi quiz qo'llanmasi (guruhda buyurtmachi menyusi ko'rsatilmaydi).
 GROUP_HELP = (
@@ -191,20 +190,30 @@ async def _on_message(tg: Telegram, db, msg: dict) -> None:
         was_registered = bool(u and u.phone)  # avval ham ro'yxatdan o'tganmi?
         if u is not None and phone:
             u.phone = phone or u.phone
-        # referral mukofoti — faqat birinchi ro'yxatdan o'tishda, bir marta
+        # referral mukofoti — faqat birinchi ro'yxatdan o'tishda, bir marta; summalar admin panelda
         ref = PENDING_REF.pop(chat_id, None)
-        if ref and not was_registered and u is not None and not u.referred_by:
+        ref_note = ""
+        if ref and not was_registered and u is not None and not u.referred_by and await settings.get(db, "ref:enabled"):
             referrer = (await db.scalars(dbm.select(dbm.User).where(dbm.User.chat_id == ref))).first()
-            if referrer is not None and referrer.chat_id != chat_id:
+            if referrer is not None and referrer.chat_id != chat_id and not referrer.is_blocked:
+                bonus = int(await settings.get(db, "ref:bonus"))
+                welcome = int(await settings.get(db, "ref:welcome"))
                 u.referred_by = ref
-                u.balance = (u.balance or 0) + config.REFERRAL_WELCOME
-                referrer.balance = (referrer.balance or 0) + config.REFERRAL_BONUS
-                try:
-                    await tg.send_message(ref, f"🎉 Yangi do'st taklifingiz orqali qo'shildi! "
-                                               f"+{pricing.fmt(config.REFERRAL_BONUS)}. Rahmat!")
-                except Exception:  # noqa: BLE001
-                    pass
+                await db.flush()
+                await pricing.credit(db, chat_id, welcome, "referral", note=f"taklif: {ref}")
+                await pricing.credit(db, ref, bonus, "referral", note=f"do'st: {chat_id}")
+                ref_note = (f"\n🎁 Taklif qilgan: {await events.who_by_id(ref)} "
+                            f"(+{pricing.fmt(bonus)}, yangi do'stga +{pricing.fmt(welcome)})")
+                if bonus > 0:
+                    try:
+                        await tg.send_message(ref, f"🎉 Yangi do'st taklifingiz orqali qo'shildi! "
+                                                   f"+{pricing.fmt(bonus)}. Rahmat!")
+                    except Exception:  # noqa: BLE001
+                        pass
         await db.commit()
+        if not was_registered and phone:
+            events.fire(tg, "referral" if ref_note else "signup",
+                        f"🆕 <b>Yangi foydalanuvchi</b>\n👤 {events.who(frm, uid)}{ref_note}")
         # OsonSlayd bazasiga mirror (fire-and-forget; sozlanmagan bo'lsa no-op)
         name = " ".join(x for x in (frm.get("first_name"), frm.get("last_name")) if x).strip() or (u.name if u else "")
         partner.mirror_user(telegram_id=uid, name=name, username=frm.get("username") or "",
@@ -221,7 +230,18 @@ async def _on_message(tg: Telegram, db, msg: dict) -> None:
 
     # guruhdagi hujjat/testlar emas — faqat private'da yozib boramiz
     if chat_type == "private":
-        await dbm.upsert_user(db, chat_id, frm)
+        me = await dbm.upsert_user(db, chat_id, frm)
+        if me.is_blocked and not await admin.is_admin(db, chat_id):
+            await tg.send_message(chat_id, "🚫 Sizning hisobingiz bloklangan. Savollar bo'lsa admin bilan bog'laning.",
+                                  reply_markup={"remove_keyboard": True})
+            return
+    elif chat_type in ("group", "supergroup"):
+        if msg.get("migrate_to_chat_id"):       # guruh supergroupga aylandi — eski ID o'ladi
+            await dbm.deactivate_chat(db, chat_id)
+            await dbm.upsert_chat(db, {**chat, "id": msg["migrate_to_chat_id"], "type": "supergroup"})
+            return
+        if not dbm.chat_recently_seen(chat_id):
+            await dbm.upsert_chat(db, chat)
 
     # MUHIM: navigatsiya tugmasi yoki buyruq hech qachon PENDING kiritma (kalit, reklama,
     # mavzu, fan nomi) sifatida yutilmaydi — tugmaga bosilsa, kutilayotgan holat bekor bo'lib,
@@ -229,10 +249,21 @@ async def _on_message(tg: Telegram, db, msg: dict) -> None:
     if chat_type == "private" and _is_nav(text):
         admin.PENDING.pop(chat_id, None)
         UPLOAD.pop(chat_id, None)
-        GEN.pop(chat_id, None)
+        FLOW.pop(chat_id, None)
         JOB.pop(chat_id, None)
         TGEN.pop(chat_id, None)
         UGEN.pop(chat_id, None)
+
+    # admin reklama: istalgan xabar (rasm/video/matn) nusxasi
+    if (chat_type == "private" and admin.PENDING.get(chat_id) == "bc_copy" and not _is_nav(text)
+            and await admin.is_admin(db, chat_id)):
+        await admin.capture_copy(tg, chat_id, msg)
+        return
+
+    # buyurtma oqimi: .docx manba fayli
+    if msg.get("document") and chat_type == "private" and FLOW.get(chat_id, {}).get("step") == "file":
+        await _flow_file(tg, db, chat_id, msg["document"])
+        return
 
     # test fayl yuklash (private, upload rejimi)
     if msg.get("document") and chat_type == "private" and UPLOAD.get(chat_id, {}).get("step") == "wait_file":
@@ -250,38 +281,18 @@ async def _on_message(tg: Telegram, db, msg: dict) -> None:
         await _on_test_subject(tg, chat_id, text)
         return
 
-    # taqdimot mavzusi (dizayn tanlangandan keyin generatsiya kutilmoqda)
-    if (chat_type == "private" and GEN.get(chat_id, {}).get("await_topic")
+    # Sozlamalar → 🎓 Titul tahriri
+    if (chat_type == "private" and JOB.get(chat_id, {}).get("step") == "titul_edit"
             and text and not text.startswith("/")):
-        await db.commit()  # generatsiya uzoq — tashqi tranzaksiyani ushlab turmaymiz
-        await _run_generation(tg, chat_id, text)
+        JOB.pop(chat_id, None)
+        info = titul.merge(await _load_titul(chat_id), text)
+        await _save_titul(db, chat_id, info)
+        await tg.send_message(chat_id, "✅ Titul ma'lumotlari saqlandi:\n" + titul.show(info))
         return
 
-    # vosita/hujjat mavzusi (krosvord, infografika, insho, referat, kurs ishi...)
-    if chat_type == "private" and JOB.get(chat_id) and text and not text.startswith("/"):
-        job = JOB.pop(chat_id)
-        if job.get("step") == "titul_edit":            # Sozlamalar → 🎓 Titul
-            info = titul.merge(await _load_titul(chat_id), text)
-            await _save_titul(db, chat_id, info)
-            await tg.send_message(chat_id, "✅ Titul ma'lumotlari saqlandi:\n" + titul.show(info))
-            return
-        await db.commit()  # generatsiya uzoq — tranzaksiyani ushlab turmaymiz
-        if job.get("step") == "titul":                  # mavzudan keyin so'ralgan titul javobi
-            info = titul.parse(text)
-            await _save_titul(None, chat_id, info)
-            await _run_job(tg, chat_id, job["key"], job["topic"], info)
-            return
-        key, topic = job["key"], text.strip()
-        if docs.needs_titul(key):
-            info = await _load_titul(chat_id)
-            if not info:
-                JOB[chat_id] = {"key": key, "topic": topic, "step": "titul"}
-                await tg.send_message(chat_id, titul.PROMPT, reply_markup={"inline_keyboard": [
-                    [{"text": "⏭ O'tkazib yuborish (bo'sh chiziqlar)", "callback_data": "titul:skip"}]]})
-                return
-            await _run_job(tg, chat_id, key, topic, info)
-            return
-        await _run_job(tg, chat_id, key, topic)
+    # buyurtma oqimi: mavzu / ism / son / titul javobi
+    if chat_type == "private" and FLOW.get(chat_id) and text and not text.startswith("/"):
+        await _flow_text(tg, db, chat_id, text, frm)
         return
 
     # AI test mavzusi (admin «🤖 AI yaratadi» ni bosgan)
@@ -289,13 +300,6 @@ async def _on_message(tg: Telegram, db, msg: dict) -> None:
         TGEN.pop(chat_id, None)
         await db.commit()
         await _run_test_gen(tg, chat_id, text.strip())
-        return
-
-    # Foydalanuvchi o'zi yaratmoqchi bo'lgan test mavzusi («📝 Test yaratish»)
-    if chat_type == "private" and UGEN.get(chat_id) and text and not text.startswith("/"):
-        UGEN.pop(chat_id, None)
-        await db.commit()
-        await _run_test_gen(tg, chat_id, text.strip(), auto_solo=True)
         return
 
     # buyruqlar (guruhda @botname qo'shiladi — tozalaymiz)
@@ -329,7 +333,9 @@ async def _on_message(tg: Telegram, db, msg: dict) -> None:
     elif cmd == "/bekor":
         admin.PENDING.pop(chat_id, None)
         UPLOAD.pop(chat_id, None)
-        GEN.pop(chat_id, None)
+        FLOW.pop(chat_id, None)
+        JOB.pop(chat_id, None)
+        TGEN.pop(chat_id, None)
         await tg.send_message(chat_id, "Bekor qilindi.")
     elif cmd == "/mystats" and is_private:
         await _mystats(tg, db, chat_id)
@@ -371,16 +377,6 @@ async def _on_message(tg: Telegram, db, msg: dict) -> None:
         await _on_action(tg, db, chat_id, uid, menu.key_for_label(text))
     elif chat_type == "private":
         await _home(tg, chat_id)
-
-
-def _parse_topic(raw: str, default_n: int) -> tuple[str, int]:
-    """«Mavzu, 12 slayd» -> (mavzu, 12). Son topilmasa default."""
-    n = default_n
-    m = re.search(r"(\d{1,2})\s*(?:slayd|slide|ta)?\s*$", raw.strip(), re.IGNORECASE)
-    if m and 3 <= int(m.group(1)) <= 20:
-        n = int(m.group(1))
-        raw = raw[:m.start()].rstrip(" ,،-—")
-    return raw.strip(), n
 
 
 _DESIGN_CHOICE_KB = {"inline_keyboard": [
@@ -564,21 +560,31 @@ async def _pick_design(tg: Telegram, db, chat_id: str, key: str, name: str) -> N
                                        f"⚠️ Lekin AI hali ulanmagan. {hint}")
         GEN.pop(chat_id, None)
         return
-    if chat_id in GEN:
-        GEN[chat_id]["design"] = key
-        GEN[chat_id]["await_topic"] = True
-    note = ("\n<i>Dizaynni tizim mavzuga qarab o'zi tanlaydi.</i>" if key == "auto" else "")
-    await tg.send_message(chat_id, f"🎨 Dizayn: <b>{name}</b>{note}\n\nEndi taqdimot <b>mavzusini</b> "
-                                   "yozing (masalan: «Raqamli iqtisodiyot»).\n"
-                                   "Ixtiyoriy: «Amir Temur, 12 slayd».\n/bekor — bekor qilish.")
+    st = FLOW.get(chat_id)
+    if not st or st.get("step") != "design" or not st.get("topic"):
+        await tg.send_message(chat_id, "⌛ Bu tanlov eskirgan. Menyudan xizmatni qaytadan tanlang.")
+        return
+    st["design"] = key
+    note = (" — tizim mavzuga mosini o'zi tanlaydi" if key == "auto" else "")
+    await tg.send_message(chat_id, f"🎨 Dizayn: <b>{name}</b>{note}.")
+    await db.commit()  # generatsiya uzoq — tashqi tranzaksiyani ushlab turmaymiz
+    await _launch(tg, chat_id, FLOW.pop(chat_id))
 
 
-def _topup_hint(chat_id: str) -> str:
+def _topup_hint(chat_id: str, contact: str | None = None) -> str:
     """Balansni qanday to'ldirish: hozircha admin orqali (Click keyinroq). ID — admin topishi uchun."""
-    contact = config.TOPUP_CONTACT
+    contact = config.TOPUP_CONTACT if contact is None else contact
     who = f"admin {contact}" if contact else "admin"
     return (f"💳 <b>To'ldirish:</b> {who} ga yozing va ID'ingizni yuboring: <code>{chat_id}</code>\n"
             "🎁 Yoki «Bepul olish» orqali do'st taklif qilib bonus to'plang.")
+
+
+async def _topup_contact() -> str:
+    try:
+        async with dbm.Session() as db:
+            return str(await settings.get(db, "misc:topup_contact") or "")
+    except Exception:  # noqa: BLE001
+        return config.TOPUP_CONTACT
 
 
 async def _charge(tg: Telegram, chat_id: str, key: str) -> tuple[bool, int]:
@@ -591,34 +597,39 @@ async def _charge(tg: Telegram, chat_id: str, key: str) -> tuple[bool, int]:
     if not ok:
         await tg.send_message(chat_id, "🪙 <b>Mablag' yetarli emas</b>\n\n"
                               f"Bu xizmat narxi: <b>{pricing.fmt(price)}</b>.\n"
-                              f"Balansingiz: <b>{pricing.fmt(bal)}</b>.\n\n" + _topup_hint(chat_id))
+                              f"Balansingiz: <b>{pricing.fmt(bal)}</b>.\n\n"
+                              + _topup_hint(chat_id, await _topup_contact()))
         return False, 0
     return True, (price if ok else 0)
 
 
-async def _refund(chat_id: str, amount: int) -> None:
-    """Generatsiya muvaffaqiyatsiz bo'lsa yechilgan kreditni qaytaradi."""
+async def _refund(chat_id: str, amount: int, tg: Telegram | None = None, key: str = "") -> None:
+    """Generatsiya muvaffaqiyatsiz bo'lsa yechilgan kreditni qaytaradi (va adminga bildiradi)."""
     if amount and amount > 0:
         try:
             async with dbm.Session() as db:
-                await pricing.refund(db, chat_id, amount)
+                await pricing.refund(db, chat_id, amount, key)
         except Exception:  # noqa: BLE001 — refund xatosi asosiy oqimni buzmasin
             log.exception("refund xato: %s +%s", chat_id, amount)
+            return
+        if tg is not None:
+            events.fire(tg, "refund", f"↩️ <b>Pul qaytarildi</b>: {pricing.fmt(amount)}\n"
+                                      f"👤 {await events.who_by_id(chat_id)}\n🧩 {events.esc(pricing.label_of(key))}")
 
 
-async def _run_generation(tg: Telegram, chat_id: str, raw: str) -> None:
-    st = GEN.pop(chat_id, None) or {}
-    topic, n = _parse_topic(raw, st.get("n", 8))
+async def _run_generation(tg: Telegram, chat_id: str, st: dict) -> None:
+    """Taqdimot: mavzu, son, muallif va (ixtiyoriy) .docx manba oqimdan keladi."""
+    topic = st.get("topic", "")
+    gen_key = st.get("key", "slides:taqdimot")
+    label, style, default_n = _SLIDE_STYLES.get(gen_key, _SLIDE_STYLES["slides:taqdimot"])
+    n = int(st.get("count") or default_n)
     if len(topic) < 3:
-        await tg.send_message(chat_id, "❗ Mavzu juda qisqa. Qaytadan /start bosing yoki tugmani tanlang.")
+        await tg.send_message(chat_id, "❗ Mavzu juda qisqa. Menyudan qaytadan boshlang.")
         return
-    style = st.get("style", "")
-    gen_key = st.get("key", "")
     # 3D ham, Professional ham konsalting-daraja (pro) kontent oladi; 3D qo'shimcha
     # ravishda to'liq 3D sahna vizuallari bilan pishiriladi — eng qimmat, eng kuchli tarif.
     threed = gen_key == "slides:3d"
     tier = "pro" if gen_key in ("slides:pro", "slides:3d") else ""
-    tier_label = _SLIDE_STYLES.get(gen_key, ("🖥️ Taqdimot",))[0]
     picked = st.get("design")
     # «auto» yoki tanlanmagan bo'lsa — mavzuga mos dizaynni o'zi topadi
     pro_direction = ""
@@ -640,72 +651,89 @@ async def _run_generation(tg: Telegram, chat_id: str, raw: str) -> None:
         if msg_id:
             await tg.edit_message(chat_id, msg_id, f"⏳ Taqdimot tayyorlanmoqda…\n<i>{text}</i>")
 
+    async def say(t: str) -> None:
+        if msg_id:
+            await tg.edit_message(chat_id, msg_id, t)
+        else:
+            await tg.send_message(chat_id, t)
+
+    token = ai.SOURCE.set(st.get("src_text", ""))
     try:
         lang = await _user_lang(chat_id)
+        lname = config.LANG_NAME.get(lang, "o'zbek")
         if pro_direction:
             await progress("Dizayn konsepsiyasi tanlanyapti…")
             spec = await artdirect.direct(topic, direction=pro_direction, seed=f"{chat_id}:{time.time_ns()}",
-                                          language=config.LANG_NAME.get(lang, "o'zbek"))
+                                          language=lname)
             bundle_id, bundle_name = spec.bundle_id, spec.direction.name
             style = f"{style} {spec.story_hint()}".strip()
-        deck = await slides.generate(topic, slide_count=n, language=config.LANG_NAME.get(lang, "o'zbek"),
-                                     extra=style, progress=progress, tier=tier)
-        if progress:
-            await progress("Fayl yig'ilyapti…")
+        deck = await slides.generate(topic, slide_count=n, language=lname, extra=style, progress=progress, tier=tier)
+        await progress("Foydalanilgan adabiyotlar tuzilyapti…")
+        refs_lines = await slides.reference_lines(topic, deck.get("topic_en", ""), lang,
+                                                  user_file=st.get("src_name", ""))
+        slides.insert_references(deck, refs_lines, lang)
+        if st.get("author"):
+            deck["author"] = st["author"]
+        await progress("Fayl yig'ilyapti…")
         # .pptx yig'ish CPU+tarmoq (bir necha soniya) — boshqa foydalanuvchilarni to'xtatmasin
-        data = await asyncio.to_thread(pptx_build.build, deck, bundle_id, language="uz",
+        data = await asyncio.to_thread(pptx_build.build, deck, bundle_id, language=lang,
                                        threed=threed, topic=topic)
     except ai.ProviderError as e:
         log.warning("provayder xato (taqdimot · %s): %s", topic, e)
-        await _refund(chat_id, charged)
-        _say = (lambda t: tg.edit_message(chat_id, msg_id, t)) if msg_id else (lambda t: tg.send_message(chat_id, t))
-        await _say(USER_BUSY)
+        await _refund(chat_id, charged, tg, gen_key)
+        await say(USER_BUSY)
         await _notify_admins(tg, f"AI provayder (Taqdimot · «{topic}»): {e}")
         return
     except ai.AIError as e:
         # Mazmunli, mijoz tuzata oladigan xato — xavfsiz ko'rsatiladi.
-        await _refund(chat_id, charged)
-        if msg_id:
-            await tg.edit_message(chat_id, msg_id, f"❌ {e}")
-        else:
-            await tg.send_message(chat_id, f"❌ {e}")
+        await _refund(chat_id, charged, tg, gen_key)
+        await say(f"❌ {events.esc(e)}")
         return
     except Exception as e:  # noqa: BLE001
         log.exception("generatsiya xato: %s", topic)
-        await _refund(chat_id, charged)
-        if msg_id:
-            await tg.edit_message(chat_id, msg_id, USER_BUSY)
-        else:
-            await tg.send_message(chat_id, USER_BUSY)
+        await _refund(chat_id, charged, tg, gen_key)
+        await say(USER_BUSY)
         await _notify_admins(tg, f"Texnik xato (Taqdimot · «{topic}»): {type(e).__name__}: {e}")
         return
+    finally:
+        ai.SOURCE.reset(token)
 
     fname = re.sub(r"[^\w\s-]", "", topic)[:40].strip().replace(" ", "_") or "taqdimot"
+    count = len(deck.get("slides", []))
     res = await tg.send_document(chat_id, data, f"{fname}.pptx",
-                                 caption=f"✅ <b>{deck.get('title', topic)}</b>\n"
-                                         f"📊 {len(deck.get('slides', []))} slayd  ·  🎨 {bundle_name} — tayyor!")
+                                 caption=f"✅ <b>{events.esc(deck.get('title', topic))[:300]}</b>\n"
+                                         f"📊 {count} slayd (adabiyotlar bilan)  ·  🎨 {events.esc(bundle_name)} — tayyor!")
     if res.get("ok"):
-        await _record(chat_id, tier_label, topic, res)
+        await _record(chat_id, label, topic, res)
+        await say("✅ Taqdimot tayyor! 🎉")
+        events.fire(tg, "gen_done", f"✅ <b>Yangi ish: {events.esc(label)}</b>\n"
+                                    f"👤 {await events.who_by_id(chat_id)}\n"
+                                    f"📝 Mavzu: {events.esc(topic)}{_src_note(st)}\n"
+                                    f"💵 Narx: {pricing.fmt(charged) if charged else 'tekin'}\n"
+                                    f"📊 {count} slayd · 🎨 {events.esc(bundle_name)}"
+                                    + (f"\n✍️ Muallif: {events.esc(st['author'])}" if st.get("author") else ""))
     else:
-        await _refund(chat_id, charged)   # fayl yetkazilmadi — kreditni qaytaramiz
-    if msg_id:
-        if res.get("ok"):
-            await tg.edit_message(chat_id, msg_id, "✅ Taqdimot tayyor! 🎉")
-        else:
-            await tg.edit_message(chat_id, msg_id, "⚠️ Fayl yuborilmadi, qayta urinib ko'ring.")
+        await _refund(chat_id, charged, tg, gen_key)   # fayl yetkazilmadi — kreditni qaytaramiz
+        await say("⚠️ Fayl yuborilmadi, to'lov qaytarildi. Qayta urinib ko'ring.")
 
 
-async def _quiz_menu(tg: Telegram, chat_id: str) -> None:
+def _src_note(st: dict | None) -> str:
+    return f" (📄 {events.esc(st['src_name'])} asosida)" if st and st.get("src_name") else ""
+
+
+async def _quiz_menu(tg: Telegram, chat_id: str, price: int = 0) -> None:
     """«🧠 Quiz / Test» bosilganda: AI yangi test tuzadimi yoki tayyor testni yechamizmi."""
+    tag = pricing.fmt(price) if price > 0 else "tekin"
     kb = {"inline_keyboard": [
-        [{"text": "📝 Test yaratish", "callback_data": "quizmenu:create"}],
-        [{"text": "🧩 Tayyor testni yechish", "callback_data": "quizmenu:solve"}],
+        [{"text": f"📝 Test yaratish · {tag}", "callback_data": "quizmenu:create"}],
+        [{"text": "🧩 Tayyor testni yechish · tekin", "callback_data": "quizmenu:solve"}],
     ]}
     await tg.send_message(
         chat_id,
         "🧠 <b>Quiz / Test</b>\n\n"
-        "• <b>Test yaratish</b> — mavzuni yozasiz, AI savollar tuzadi va darhol yechasiz.\n"
-        "• <b>Tayyor testni yechish</b> — mavjud testlardan birini tanlaysiz.",
+        f"• <b>Test yaratish</b> ({tag}) — mavzu yoki .docx fayl berasiz, AI savollar tuzadi va darhol yechasiz.\n"
+        "• <b>Tayyor testni yechish</b> (tekin) — mavjud testlardan birini tanlaysiz.\n"
+        "• Guruhda: botni guruhga qo'shib /start_test bosing (tekin).",
         reply_markup=kb)
 
 
@@ -781,11 +809,18 @@ async def _on_callback(tg: Telegram, db, cq: dict) -> None:
     frm = cq.get("from") or {}
     uid = str(frm.get("id") or chat_id)
     if (chat.get("type")) == "private":
-        await dbm.upsert_user(db, chat_id, frm)
+        me = await dbm.upsert_user(db, chat_id, frm)
         # darhol commit: aks holda users qatori shu update oxirigacha qulflangan qoladi va ichkaridagi
         # alohida sessiyalar (_charge, karusel file_id keshi) 30 s kutib «database is locked» bilan
         # yiqiladi — shu vaqt chat navbati ham to'xtaydi (foydalanuvchi bosgan tugmalar javobsiz).
         await db.commit()
+        if me.is_blocked and not await admin.is_admin(db, chat_id):
+            await tg.answer_callback(cq_id, "🚫 Hisobingiz bloklangan.", alert=True)
+            return
+
+    if data.startswith("wz:"):
+        await _flow_callback(tg, db, chat_id, cq, data)
+        return
 
     # test qo'shish (UPLOAD/AI holati handler'da — admin modulida emas)
     if data.startswith("adm:tadd:"):
@@ -840,29 +875,30 @@ async def _on_callback(tg: Telegram, db, cq: dict) -> None:
             return
         if data == "quizmenu:solve":
             await _choose_subject(tg, chat_id, "solo")
-        else:  # quizmenu:create
-            if not ai.has_any_key():
-                await tg.send_message(chat_id, "❌ Hozircha AI sozlanmagan. Birozdan keyin urinib ko'ring.")
-                return
-            GEN.pop(chat_id, None)
-            JOB.pop(chat_id, None)
-            TGEN.pop(chat_id, None)
-            UGEN[chat_id] = True
-            await tg.send_message(
-                chat_id,
-                "📝 Test <b>mavzusini</b> yozing (masalan «O'zbekiston tarixi, 10 savol»).\n"
-                "AI savol-javoblarni tuzadi va darhol yechishni boshlaymiz.")
+        else:  # quizmenu:create — pullik, umumiy oqim orqali
+            await _start_flow(tg, db, chat_id, "tool:quiz")
         return
 
     if data.startswith(("solo:", "group:")):
         await tg.answer_callback(cq_id)
         mode, filename = data.split(":", 1)
+        cfg = await settings.get_all(db)
+        quiz.TIME_PER_QUESTION = int(cfg["quiz:time"])
+        quiz.QUESTIONS_COUNT = int(cfg["quiz:max_q"])
+        subject = events.esc(re.sub(r"\.(txt|docx)$", "", filename).replace("_", " "))
         if mode == "solo":
-            await quiz.start_solo(tg, chat_id, filename)
+            n = await quiz.start_solo(tg, chat_id, filename)
+            where = "🤖 bot (shaxsiy chat)"
         else:
-            admin_ids = set(config.ADMIN_CHAT_IDS) | set(await dbm.get_admins(db))
-            await quiz.start_group(tg, chat_id, filename, group_title=chat.get("title") or "",
-                                   starter=frm, admin_ids=admin_ids)
+            await db.commit()
+            n = await quiz.start_group(tg, chat_id, filename, group_title=chat.get("title") or "", starter=frm)
+            where = f"👥 guruh «{events.esc(chat.get('title') or '—')}» (<code>{events.esc(chat_id)}</code>)"
+            if n:
+                row, _ = await dbm.upsert_chat(db, chat)
+                row.quizzes = (row.quizzes or 0) + 1
+        if n:
+            events.fire(tg, "quiz_start", f"🧠 <b>Quiz boshlandi</b>\n👤 Kim: {events.who(frm, uid)}\n"
+                                          f"📍 Qayerda: {where}\n📚 Fan: {subject}\n📌 {n} savol")
         return
 
     if data.startswith("dz:"):
@@ -883,7 +919,7 @@ async def _on_callback(tg: Telegram, db, cq: dict) -> None:
             label = _SLIDE_STYLES.get(GEN.get(chat_id, {}).get("key", ""), ("Taqdimot",))[0]
             await _send_design_choice(tg, chat_id, label)
         elif sub == "cancel":
-            GEN.pop(chat_id, None)
+            FLOW.pop(chat_id, None)
             await tg.answer_callback(cq_id, "Bekor qilindi")
             await _home(tg, chat_id, is_admin=await admin.is_admin(db, chat_id))
         elif sub == "ok" and len(parts) == 3 and _is_pro(chat_id):
@@ -920,13 +956,13 @@ async def _on_callback(tg: Telegram, db, cq: dict) -> None:
         return
 
     if data == "titul:skip":
-        job = JOB.get(chat_id) or {}
+        st = FLOW.get(chat_id) or {}
         await tg.answer_callback(cq_id)
-        if job.get("step") != "titul":
+        if st.get("step") != "titul":
             return
-        JOB.pop(chat_id, None)
+        FLOW.pop(chat_id, None)
         await db.commit()
-        await _run_job(tg, chat_id, job["key"], job["topic"], {})
+        await _launch(tg, chat_id, st, {})
         return
     if data == "set:titul":
         await tg.answer_callback(cq_id)
@@ -1014,25 +1050,240 @@ async def _show_free(tg: Telegram, db, chat_id: str) -> None:
     await tg.send_message(chat_id, txt, reply_markup=kb)
 
 
+# ===================== buyurtma oqimi (wizard) =====================
+_CANCEL_ROW = [{"text": "✖️ Bekor qilish", "callback_data": "wz:cancel"}]
+
+_EXAMPLES = {
+    "slides": "«Raqamli iqtisodiyot», «Amir Temur davlati»",
+    "tool:quiz": "«O'zbekiston tarixi», «Hujayra tuzilishi»",
+    "tool:krosvord": "«Kimyoviy elementlar», «O'zbek adabiyoti»",
+    "tool:infografika": "«Orol dengizi fojiasi», «Sun'iy intellekt»",
+}
+
+
+def _flow_label(key: str) -> str:
+    return "🧠 Test yaratish" if key == "tool:quiz" else menu.label_of(key)
+
+
+def _is_slides(key: str) -> bool:
+    return key in _SLIDE_STYLES
+
+
+async def _start_flow(tg: Telegram, db, chat_id: str, key: str) -> None:
+    """Xizmat tanlandi: avval «mavzudanmi yoki .docx dan?» so'raladi."""
+    label = _flow_label(key)
+    if not await settings.service_on(db, key):
+        await tg.send_message(chat_id, f"⏸ <b>{label}</b> vaqtincha o'chirilgan. Keyinroq urinib ko'ring.")
+        return
+    if not ai.has_any_key():
+        await tg.send_message(chat_id, "❌ Hozircha AI sozlanmagan. Birozdan keyin urinib ko'ring.")
+        return
+    JOB.pop(chat_id, None)
+    TGEN.pop(chat_id, None)
+    FLOW[chat_id] = {"key": key, "step": "src"}
+    price = await pricing.get_price(db, key)
+    price_line = (f"\n💵 Narxi: <b>{pricing.fmt(price)}</b> — ish boshlanganda balansdan yechiladi."
+                  if price > 0 else "\n🆓 Bu xizmat hozir tekin.")
+    kb = {"inline_keyboard": [
+        [{"text": "✍️ Mavzu yozaman", "callback_data": "wz:src:topic"}],
+        [{"text": "📄 .docx fayl yuboraman", "callback_data": "wz:src:file"}],
+        _CANCEL_ROW]}
+    await tg.send_message(chat_id, f"<b>{label}</b>{price_line}\n\nQanday tayyorlaymiz?\n"
+                                   "• <b>Mavzudan</b> — mavzuni yozasiz, qolganini AI tayyorlaydi.\n"
+                                   "• <b>.docx fayldan</b> — ma'ruza, konspekt yoki maqolangizni yuborasiz, "
+                                   "ish shu matn asosida tuziladi.", reply_markup=kb)
+
+
+async def _ask_topic(tg: Telegram, chat_id: str, st: dict) -> None:
+    st["step"] = "topic"
+    ex = _EXAMPLES.get("slides" if _is_slides(st["key"]) else st["key"], "«Raqamli iqtisodiyot»")
+    await tg.send_message(chat_id, f"✍️ <b>Mavzuni</b> yozing.\nMasalan: {ex}.",
+                          reply_markup={"inline_keyboard": [_CANCEL_ROW]})
+
+
+async def _ask_file(tg: Telegram, db, chat_id: str, st: dict) -> None:
+    st["step"] = "file"
+    kb = int(await settings.get(db, "misc:docx_kb"))
+    await tg.send_message(chat_id, f"📄 <b>.docx</b> (yoki .txt) faylni yuboring — {kb} KB gacha.\n"
+                                   "Fayldagi matn manba sifatida ishlatiladi, mavzu sarlavhadan olinadi.",
+                          reply_markup={"inline_keyboard": [_CANCEL_ROW]})
+
+
+async def _after_topic(tg: Telegram, db, chat_id: str, st: dict, frm: dict | None = None) -> None:
+    if _is_slides(st["key"]):
+        await _ask_name(tg, chat_id, st, frm)
+    else:
+        await _ask_count(tg, db, chat_id, st)
+
+
+async def _ask_name(tg: Telegram, chat_id: str, st: dict, frm: dict | None = None) -> None:
+    st["step"] = "name"
+    rows = []
+    tg_name = author.clean(" ".join(x for x in ((frm or {}).get("first_name"), (frm or {}).get("last_name")) if x))
+    if author.valid(tg_name):
+        st["tg_name"] = tg_name
+        rows.append([{"text": f"👤 {tg_name}", "callback_data": "wz:name:tg"}])
+    rows.append([{"text": "⏭ Ismsiz", "callback_data": "wz:name:skip"}])
+    rows.append(_CANCEL_ROW)
+    await tg.send_message(chat_id, "👤 Muqovaga yoziladigan <b>ism va familiyangizni</b> yozing.\n"
+                                   "Masalan: «Alisher Karimov».", reply_markup={"inline_keyboard": rows})
+
+
+async def _ask_count(tg: Telegram, db, chat_id: str, st: dict, error: str = "") -> None:
+    lo, hi, d, unit = await settings.count_range(db, st["key"])
+    st["step"] = "count"
+    st["range"] = (lo, hi)
+    picks = sorted({lo, d, (d + hi) // 2, hi})
+    row = [{"text": str(v), "callback_data": f"wz:n:{v}"} for v in picks]
+    extra = "\n<i>«Foydalanilgan adabiyotlar» slaydi qo'shimcha beriladi.</i>" if _is_slides(st["key"]) else ""
+    head = f"❗ {error}\n\n" if error else ""
+    await tg.send_message(chat_id, f"{head}🔢 Nechta <b>{unit}</b> bo'lsin? <b>{lo}–{hi}</b> oralig'ida son "
+                                   f"yozing yoki tanlang.{extra}", reply_markup={"inline_keyboard": [row, _CANCEL_ROW]})
+
+
+async def _set_count(tg: Telegram, db, chat_id: str, st: dict, raw: str) -> None:
+    lo, hi = st.get("range") or (1, 1000)
+    t = raw.strip().split()[0] if raw.strip() else ""
+    if not t.isdigit() or not (lo <= int(t) <= hi):
+        await _ask_count(tg, db, chat_id, st, f"Son {lo} dan {hi} gacha bo'lishi kerak.")
+        return
+    st["count"] = int(t)
+    await _after_count(tg, db, chat_id, st)
+
+
+async def _after_count(tg: Telegram, db, chat_id: str, st: dict) -> None:
+    key = st["key"]
+    if _is_slides(key):
+        st["step"] = "design"
+        await _send_design_choice(tg, chat_id, _SLIDE_STYLES[key][0])
+        return
+    if docs.needs_titul(key) and not await _load_titul(chat_id):
+        st["step"] = "titul"
+        await tg.send_message(chat_id, titul.PROMPT, reply_markup={"inline_keyboard": [
+            [{"text": "⏭ O'tkazib yuborish (bo'sh chiziqlar)", "callback_data": "titul:skip"}], _CANCEL_ROW]})
+        return
+    await db.commit()  # generatsiya uzoq — tashqi tranzaksiyani ushlab turmaymiz
+    await _launch(tg, chat_id, FLOW.pop(chat_id, st))
+
+
+async def _launch(tg: Telegram, chat_id: str, st: dict, info: dict | None = None) -> None:
+    key = st["key"]
+    if _is_slides(key):
+        await _run_generation(tg, chat_id, st)
+    elif key == "tool:quiz":
+        await _run_test_gen(tg, chat_id, st["topic"], auto_solo=True, count=st.get("count"), st=st)
+    else:
+        if info is None and docs.needs_titul(key):
+            info = await _load_titul(chat_id)
+        await _run_job(tg, chat_id, key, st["topic"], info, count=st.get("count"), st=st)
+
+
+async def _flow_text(tg: Telegram, db, chat_id: str, text: str, frm: dict) -> None:
+    st = FLOW[chat_id]
+    step = st.get("step")
+    t = text.strip()
+    if step in ("src", "topic"):
+        if not (3 <= len(t) <= 200):
+            await tg.send_message(chat_id, "❗ Mavzu 3–200 belgi bo'lsin. Qaytadan yozing.",
+                                  reply_markup={"inline_keyboard": [_CANCEL_ROW]})
+            st["step"] = "topic"
+            return
+        st["topic"] = t
+        await _after_topic(tg, db, chat_id, st, frm)
+    elif step == "file":
+        await tg.send_message(chat_id, "📄 Iltimos, <b>.docx</b> faylni yuboring yoki «✖️ Bekor qilish» ni bosing.",
+                              reply_markup={"inline_keyboard": [
+                                  [{"text": "✍️ Mavzu yozaman", "callback_data": "wz:src:topic"}], _CANCEL_ROW]})
+    elif step == "name":
+        if not author.valid(t):
+            await tg.send_message(chat_id, "❗ Ism-familiya 3–60 belgi, harflardan iborat bo'lsin. Qaytadan yozing.",
+                                  reply_markup={"inline_keyboard": [
+                                      [{"text": "⏭ Ismsiz", "callback_data": "wz:name:skip"}], _CANCEL_ROW]})
+            return
+        st["author"] = author.clean(t)
+        await _ask_count(tg, db, chat_id, st)
+    elif step == "count":
+        await _set_count(tg, db, chat_id, st, t)
+    elif step == "design":
+        await tg.send_message(chat_id, "🎨 Yuqoridagi tugmalardan dizaynni tanlang.")
+    elif step == "titul":
+        info = titul.parse(t)
+        await _save_titul(db, chat_id, info)
+        FLOW.pop(chat_id, None)
+        await db.commit()
+        await _launch(tg, chat_id, st, info)
+
+
+async def _flow_file(tg: Telegram, db, chat_id: str, doc: dict) -> None:
+    st = FLOW[chat_id]
+    fname = doc.get("file_name") or "manba.docx"
+    if not fname.lower().endswith(source.EXTS):
+        await tg.send_message(chat_id, "❌ Faqat <b>.docx</b> yoki <b>.txt</b> fayl qabul qilinadi.")
+        return
+    limit = int(await settings.get(db, "misc:docx_kb")) * 1024
+    if int(doc.get("file_size") or 0) > limit:
+        await tg.send_message(chat_id, f"❌ Fayl juda katta. Eng ko'pi {limit // 1024} KB.")
+        return
+    data = await tg.download_file(doc["file_id"], max_bytes=limit)
+    if not data:
+        await tg.send_message(chat_id, "❌ Faylni yuklab bo'lmadi. Qayta yuboring.")
+        return
+    try:
+        text = await asyncio.to_thread(source.extract, data, fname)
+    except source.SourceError as e:
+        await tg.send_message(chat_id, f"❌ {events.esc(e)}")
+        return
+    st["src_text"] = text[:source.MAX_CHARS]
+    st["src_name"] = author.clean(fname)[:60]
+    st["topic"] = source.guess_topic(text, fname)
+    await tg.send_message(chat_id, f"✅ Fayl qabul qilindi ({len(text):,} belgi).".replace(",", " ")
+                          + f"\n📝 Mavzu: <b>{events.esc(st['topic'])}</b>")
+    await _after_topic(tg, db, chat_id, st, None)
+
+
+async def _flow_callback(tg: Telegram, db, chat_id: str, cq: dict, data: str) -> None:
+    st = FLOW.get(chat_id)
+    parts = data.split(":")
+    if parts[1] == "cancel":
+        FLOW.pop(chat_id, None)
+        await tg.answer_callback(cq["id"], "Bekor qilindi")
+        await tg.send_message(chat_id, "✖️ Bekor qilindi.")
+        return
+    if not st:
+        await tg.answer_callback(cq["id"], "⌛ Bu tugma eskirgan. Menyudan qaytadan boshlang.", alert=True)
+        return
+    await tg.answer_callback(cq["id"])
+    if parts[1] == "src" and st.get("step") in ("src", "file", "topic"):
+        if parts[2] == "file":
+            await _ask_file(tg, db, chat_id, st)
+        else:
+            await _ask_topic(tg, chat_id, st)
+    elif parts[1] == "name" and st.get("step") == "name":
+        if parts[2] == "tg" and st.get("tg_name"):
+            st["author"] = st["tg_name"]
+        else:
+            st.pop("author", None)
+        await _ask_count(tg, db, chat_id, st)
+    elif parts[1] == "n" and st.get("step") == "count" and len(parts) == 3:
+        await _set_count(tg, db, chat_id, st, parts[2])
+
+
 async def _on_action(tg: Telegram, db, chat_id: str, uid: str, key: str) -> None:
     if key == "tool:quiz":
         if not await quiz.gate(tg, db, chat_id, uid):
             return
-        await _quiz_menu(tg, chat_id)
+        if not await settings.service_on(db, key):
+            await tg.send_message(chat_id, "⏸ <b>Quiz / Test</b> vaqtincha o'chirilgan. Keyinroq urinib ko'ring.")
+            return
+        await _quiz_menu(tg, chat_id, await pricing.get_price(db, key))
         return
     if key in _SLIDE_STYLES:
-        label, style, n = _SLIDE_STYLES[key]
-        GEN[chat_id] = {"key": key, "style": style, "n": n, "design": None, "await_topic": False}
-        price = await pricing.get_price(db, key)
-        if price > 0:
-            await tg.send_message(chat_id, f"💵 <b>{label}</b> narxi: <b>{pricing.fmt(price)}</b> "
-                                           "(generatsiya boshlanganda yechiladi).")
-        await _send_design_choice(tg, chat_id, label)
+        await _start_flow(tg, db, chat_id, key)
         return
     if key == "u:balance":
         u = (await db.scalars(dbm.select(dbm.User).where(dbm.User.chat_id == chat_id))).first()
         await tg.send_message(chat_id, f"💰 Balans: <b>{pricing.fmt(u.balance if u else 0)}</b>\n\n"
-                                       + _topup_hint(chat_id))
+                                       + _topup_hint(chat_id, str(await settings.get(db, "misc:topup_contact"))))
         return
     if key == "u:files":
         await _show_files(tg, db, chat_id)
@@ -1044,45 +1295,45 @@ async def _on_action(tg: Telegram, db, chat_id: str, uid: str, key: str) -> None
         await _show_free(tg, db, chat_id)
         return
     if key in ("tool:krosvord", "tool:infografika") or docs.is_doc(key):
-        if not ai.has_any_key():
-            await tg.send_message(chat_id, "❌ Hozircha AI sozlanmagan. Birozdan keyin urinib ko'ring.")
-            return
-        JOB[chat_id] = {"key": key}
-        price = await pricing.get_price(db, key)
-        note = f"\n💵 Narxi: <b>{pricing.fmt(price)}</b> (generatsiya boshlanganda yechiladi)." if price > 0 else ""
-        await tg.send_message(chat_id, f"<b>{menu.label_of(key)}</b> tanlandi.{note}\n"
-                                       "✍️ Endi <b>mavzuni</b> yozib yuboring.")
+        await _start_flow(tg, db, chat_id, key)
         return
     await tg.send_message(chat_id, f"<b>{menu.label_of(key)}</b> bo'limi tez orada ishga tushadi.")
 
 
-async def _run_job(tg: Telegram, chat_id: str, key: str, topic: str, info: dict | None = None) -> None:
-    """Krosvord / infografika / hujjat generatsiyasi — mavzu kelgach."""
+async def _run_job(tg: Telegram, chat_id: str, key: str, topic: str, info: dict | None = None, *,
+                   count: int | None = None, st: dict | None = None) -> None:
+    """Krosvord / infografika / hujjat generatsiyasi — mavzu (va ixtiyoriy son, .docx manba) bilan."""
     label = menu.label_of(key)
+    st = st or {}
     # narx bo'lsa — generatsiyadan oldin atomik yechiladi; xato bo'lsa qaytariladi
     ok, charged = await _charge(tg, chat_id, key)
     if not ok:
         return
-    wait = await tg.send_message(chat_id, f"⏳ <b>{label}</b> tayyorlanmoqda…\n<i>{topic}</i>")
+    wait = await tg.send_message(chat_id, f"⏳ <b>{label}</b> tayyorlanmoqda…\n<i>{events.esc(topic)}</i>")
     msg_id = (wait or {}).get("result", {}).get("message_id")
 
     async def done(ok_text: str) -> None:
         if msg_id:
             await tg.edit_message(chat_id, msg_id, ok_text)
+        else:
+            await tg.send_message(chat_id, ok_text)
 
     lang = await _user_lang(chat_id)
     lname = config.LANG_NAME.get(lang, "o'zbek")
+    unit = settings.COUNTED.get(key, ("",))[0]
+    token = ai.SOURCE.set(st.get("src_text", ""))
+    res: dict = {}
     try:
         if key == "tool:krosvord":
-            puzzle, answers, clues = await krosvord.generate(topic, lname)
-            res = await tg.send_photo(chat_id, puzzle, caption=f"🧩 <b>Krossvord</b> — {topic}")
+            puzzle, answers, clues = await krosvord.generate(topic, lname, count)
+            res = await tg.send_photo(chat_id, puzzle, caption=f"🧩 <b>Krossvord</b> — {events.esc(topic)}"[:1000])
             await tg.send_message(chat_id, clues)
             await tg.send_photo(chat_id, answers, caption="✅ Javoblar")
             await _record(chat_id, "🧩 Krossvord", topic, res)
             await done("✅ Krossvord tayyor! 🎉")
         elif key == "tool:infografika":
-            png, caption = await infografika.generate(topic, lname)
-            res = await tg.send_photo(chat_id, png, caption=caption)
+            png, caption = await infografika.generate(topic, lname, count)
+            res = await tg.send_photo(chat_id, png, caption=caption[:1000])
             await _record(chat_id, "📊 Infografika", topic, res)
             await done("✅ Infografika tayyor! 🎉")
         else:  # insho + barcha hujjat turlari
@@ -1090,32 +1341,40 @@ async def _run_job(tg: Telegram, chat_id: str, key: str, topic: str, info: dict 
                 if msg_id:
                     try:
                         await tg.edit_message(chat_id, msg_id,
-                                              f"⏳ <b>{label}</b> tayyorlanmoqda…\n<i>{topic}</i>\n{step}")
+                                              f"⏳ <b>{label}</b> tayyorlanmoqda…\n<i>{events.esc(topic)}</i>\n{step}")
                     except Exception:  # noqa: BLE001 — holat xabari muhim emas
                         pass
-            files = await docs.generate(key, topic, lang, info=info, progress=progress)
+            files = await docs.generate(key, topic, lang, info=info, progress=progress, size=count)
             data, fname, caption = files[0]
-            res = await tg.send_document(chat_id, data, fname, caption=caption)
+            res = await tg.send_document(chat_id, data, fname, caption=caption[:1000])
             await _record(chat_id, label, topic, res)
             for extra, ename, ecap in files[1:]:      # maqola: Acta NUUz .tex
-                await tg.send_document(chat_id, extra, ename, caption=ecap)
+                await tg.send_document(chat_id, extra, ename, caption=ecap[:1000])
             await done(f"✅ {label} tayyor! 🎉")
         if not (res or {}).get("ok"):
-            await _refund(chat_id, charged)   # fayl yetkazilmadi — kreditni qaytaramiz
+            await _refund(chat_id, charged, tg, key)   # fayl yetkazilmadi — kreditni qaytaramiz
+            return
+        events.fire(tg, "gen_done", f"✅ <b>Yangi ish: {events.esc(label)}</b>\n"
+                                    f"👤 {await events.who_by_id(chat_id)}\n"
+                                    f"📝 Mavzu: {events.esc(topic)}{_src_note(st)}\n"
+                                    f"💵 Narx: {pricing.fmt(charged) if charged else 'tekin'}"
+                                    + (f"\n🔢 {count} {unit}" if count else ""))
     except ai.ProviderError as e:
         log.warning("provayder xato (%s / %s): %s", key, topic, e)
-        await _refund(chat_id, charged)
+        await _refund(chat_id, charged, tg, key)
         await done(USER_BUSY)
         await _notify_admins(tg, f"AI provayder ({label} · «{topic}»): {e}")
     except ai.AIError as e:
         # Mazmunli, mijoz tuzata oladigan xato (mavzu qisqa va h.k.) — xavfsiz ko'rsatiladi.
-        await _refund(chat_id, charged)
-        await done(f"❌ {e}")
+        await _refund(chat_id, charged, tg, key)
+        await done(f"❌ {events.esc(e)}")
     except Exception as e:  # noqa: BLE001
         log.exception("job xato: %s / %s", key, topic)
-        await _refund(chat_id, charged)
+        await _refund(chat_id, charged, tg, key)
         await done(USER_BUSY)
         await _notify_admins(tg, f"Texnik xato ({label} · «{topic}»): {type(e).__name__}: {e}")
+    finally:
+        ai.SOURCE.reset(token)
 
 
 def _test_sys(language: str) -> str:
@@ -1138,17 +1397,28 @@ def _parse_test_topic(raw: str) -> tuple[str, int]:
     return (topic or raw).strip(), n
 
 
-async def _run_test_gen(tg: Telegram, chat_id: str, raw: str, *, auto_solo: bool = False) -> None:
+async def _run_test_gen(tg: Telegram, chat_id: str, raw: str, *, auto_solo: bool = False,
+                        count: int | None = None, st: dict | None = None) -> None:
     """AI test yaratadi, format D faylini saqlaydi, natijani ko'rsatadi.
 
-    auto_solo=False (admin «🤖 AI yaratadi»): test umumiy bankka qo'shiladi, hamma yechadi.
-    auto_solo=True (foydalanuvchi «📝 Test yaratish»): fayl foydalanuvchiga yuboriladi, darhol
-    yakka test boshlanadi, so'ng fayl umumiy bankdan o'chiriladi (hammaga ko'rinib qolmasin)."""
+    auto_solo=False (admin «🤖 AI yaratadi»): test umumiy bankka qo'shiladi, hamma yechadi. TEKIN.
+    auto_solo=True (foydalanuvchi «📝 Test yaratish»): PULLIK («tool:quiz» narxi) — fayl foydalanuvchiga
+    yuboriladi, darhol yakka test boshlanadi, so'ng fayl umumiy bankdan o'chiriladi. Test yetkazilmasa
+    (har qanday sabab) yechilgan pul to'liq qaytariladi."""
+    st = st or {}
     topic, n = _parse_test_topic(raw)
+    if count:
+        n = int(count)
     if len(topic) < 3:
         await tg.send_message(chat_id, "❗ Mavzu juda qisqa. Qaytadan urinib ko'ring.")
         return
-    wait = await tg.send_message(chat_id, f"⏳ <b>{topic}</b> bo'yicha {n} ta test savoli tuzilyapti…")
+    charged = 0
+    if auto_solo:
+        ok, charged = await _charge(tg, chat_id, "tool:quiz")
+        if not ok:
+            return
+    delivered = False
+    wait = await tg.send_message(chat_id, f"⏳ <b>{events.esc(topic)}</b> bo'yicha {n} ta test savoli tuzilyapti…")
     msg_id = (wait or {}).get("result", {}).get("message_id")
 
     async def done(t: str) -> None:
@@ -1158,10 +1428,11 @@ async def _run_test_gen(tg: Telegram, chat_id: str, raw: str, *, auto_solo: bool
             await tg.send_message(chat_id, t)
 
     lang = await _user_lang(chat_id)
+    token = ai.SOURCE.set(st.get("src_text", ""))
     try:
         data = await ai.complete(_test_sys(config.LANG_NAME.get(lang, "o'zbek")),
-                                 f"Mavzu: {topic}. {n} ta savol.", json_mode=True,
-                                 temperature=0.7, max_tokens=4096)
+                                 f"Mavzu: {topic}. Aniq {n} ta savol.", json_mode=True,
+                                 temperature=0.7, max_tokens=min(8192, 1200 + 260 * n))
         if isinstance(data, dict):
             data = data.get("items") or next((v for v in data.values() if isinstance(v, list)), [])
         blocks = []
@@ -1173,29 +1444,45 @@ async def _run_test_gen(tg: Telegram, chat_id: str, raw: str, *, auto_solo: bool
             wrong = [str(w).strip() for w in (it.get("wrong") or []) if str(w).strip()][:3]
             if q and correct and len(wrong) == 3:
                 blocks.append(q + "\n+" + correct + "\n" + "\n".join("=" + w for w in wrong))
+        blocks = blocks[:n]
         if len(blocks) < 3:
-            await done("❌ Test tuzilmadi, mavzuni aniqroq yozib ko'ring.")
+            await done("❌ Test tuzilmadi, mavzuni aniqroq yozib ko'ring."
+                       + (" To'lov qaytarildi." if charged else ""))
             return
         test_text = "\n\n".join(blocks) + "\n"
-        filename, count = quiz.save_test(topic, test_text)
-        if not count:
-            await done("❌ Test saqlanmadi (format xatosi), qayta urinib ko'ring.")
+        filename, qcount = quiz.save_test(topic, test_text)
+        if not qcount:
+            await done("❌ Test saqlanmadi (format xatosi), qayta urinib ko'ring."
+                       + (" To'lov qaytarildi." if charged else ""))
             return
         if not auto_solo:
-            await done(f"✅ Test tayyor!\n📄 <b>{filename}</b> · {count} ta savol\n"
+            delivered = True
+            await done(f"✅ Test tayyor!\n📄 <b>{events.esc(filename)}</b> · {qcount} ta savol\n"
                        "Foydalanuvchilar «🧠 Quiz / Test» orqali ishlaydi.")
             return
         # Foydalanuvchi o'zi yaratgan test: faylni beramiz, darhol yechamiz, bankdan olib tashlaymiz.
-        await done(f"✅ Test tayyor! <b>{topic}</b> · {count} ta savol")
-        await tg.send_document(chat_id, test_text.encode("utf-8"), filename,
-                               caption="📄 Testingiz (.txt). Keyin yana ishlatishingiz mumkin.")
-        await quiz.start_solo(tg, chat_id, filename)
-        path = quiz.test_path(filename)      # start_solo savollarni xotiraga oldi — endi faylni olib tashlaymiz
-        if path:
-            try:
-                os.remove(path)
-            except OSError:
-                pass
+        try:
+            await done(f"✅ Test tayyor! <b>{events.esc(topic)}</b> · {qcount} ta savol")
+            res = await tg.send_document(chat_id, test_text.encode("utf-8"), filename,
+                                         caption="📄 Testingiz (.txt). Keyin yana ishlatishingiz mumkin.")
+            started = await quiz.start_solo(tg, chat_id, filename)
+            delivered = bool((res or {}).get("ok")) or bool(started)
+        finally:
+            path = quiz.test_path(filename)  # start_solo savollarni xotiraga oldi — endi faylni olib tashlaymiz
+            if path:
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
+        if delivered:
+            await _record(chat_id, "🧠 Test", topic, res or {})
+            who = await events.who_by_id(chat_id)
+            events.fire(tg, "quiz_start", f"🧠 <b>Quiz boshlandi</b>\n👤 Kim: {who}\n"
+                                          f"📍 Qayerda: 🤖 bot (shaxsiy chat)\n"
+                                          f"📚 Fan: {events.esc(topic)} (AI test){_src_note(st)}\n📌 {qcount} savol")
+            events.fire(tg, "gen_done", f"✅ <b>Yangi ish: 🧠 Test yaratish</b>\n👤 {who}\n"
+                                        f"📝 Mavzu: {events.esc(topic)}{_src_note(st)}\n"
+                                        f"💵 Narx: {pricing.fmt(charged) if charged else 'tekin'}\n🔢 {qcount} savol")
     except ai.ProviderError as e:
         log.warning("test-gen provayder xato (%s): %s", topic, e)
         await done(USER_BUSY)
@@ -1204,6 +1491,31 @@ async def _run_test_gen(tg: Telegram, chat_id: str, raw: str, *, auto_solo: bool
         log.exception("test-gen xato: %s", topic)
         await done(USER_BUSY)
         await _notify_admins(tg, f"Texnik xato (Test · «{topic}»): {type(e).__name__}: {e}")
+    finally:
+        ai.SOURCE.reset(token)
+        if charged and not delivered:
+            await _refund(chat_id, charged, tg, "tool:quiz")
+
+
+async def _on_my_chat_member(tg: Telegram, db, upd: dict) -> None:
+    """Bot guruhga qo'shildi / chiqarildi — guruhlar ro'yxati (reklama uchun) shu yerda yuritiladi."""
+    chat = upd.get("chat") or {}
+    if chat.get("type") not in ("group", "supergroup", "channel"):
+        return
+    status = ((upd.get("new_chat_member") or {}).get("status")) or ""
+    frm = upd.get("from") or {}
+    title = events.esc(chat.get("title") or "—")
+    if status in ("member", "administrator"):
+        _row, changed = await dbm.upsert_chat(db, chat, active=True, added_by=str(frm.get("id") or ""))
+        await db.commit()
+        if changed:
+            events.fire(tg, "group", f"➕ <b>Bot guruhga qo'shildi</b>\n👥 {title} (<code>{events.esc(chat.get('id'))}</code>)\n"
+                                     f"👤 Qo'shdi: {events.who(frm)}")
+    elif status in ("left", "kicked"):
+        await dbm.deactivate_chat(db, str(chat.get("id")))
+        await db.commit()
+        events.fire(tg, "group", f"➖ <b>Bot guruhdan chiqarildi</b>\n👥 {title} (<code>{events.esc(chat.get('id'))}</code>)\n"
+                                 f"👤 {events.who(frm)}")
 
 
 # ===================== dispatch =====================
@@ -1217,6 +1529,8 @@ async def handle_update(tg: Telegram, update: dict) -> None:
                 await _on_message(tg, db, update["message"])
             elif "callback_query" in update:
                 await _on_callback(tg, db, update["callback_query"])
+            elif "my_chat_member" in update:
+                await _on_my_chat_member(tg, db, update["my_chat_member"])
             await db.commit()
         except Exception:  # noqa: BLE001
             await db.rollback()
