@@ -406,6 +406,7 @@ def _bc_templates_view() -> tuple[str, dict]:
 
 
 _TARGETS = {"users": "👤 Foydalanuvchilar", "groups": "🫂 Guruhlar", "all": "👥 Hammasi"}
+_TARGET_SHORT = {"users": "👤 Shaxsiy", "groups": "🫂 Guruhlar", "all": "👥 Ikkalasi"}
 _NEXT_TARGET = {"users": "groups", "groups": "all", "all": "users"}
 _BC_TASKS: set[asyncio.Task] = set()
 BC_RUNNING: dict[str, bool] = {"on": False}
@@ -426,14 +427,17 @@ def _bc_composer_view(chat_id: str) -> tuple[str, dict]:
         body = d.get("text") or "<i>(matn yo‘q)</i>"
     preview = (f"👁 <b>Ko'rinishi:</b>\n\n{body}\n"
                f"{('🔘 [ ' + d['btn_text'] + ' ]') if d.get('btn_text') and d.get('url') else ''}\n\n"
-               f"🎯 Kimga: <b>{_TARGETS[target]}</b>\n— — —\nMatn, tugma, havola va qabul qiluvchilarni tanlang:")
+               f"🎯 Kimga: <b>{_TARGETS[target]}</b>\n— — —\nMatn, tugma va havolani tahrirlang; "
+               f"pastdagi qatordan <b>kimga</b> yuborilishini tanlang:")
     rows = [
         [{"text": "✏️ Matn", "callback_data": "adm:bc:edit:text"},
          {"text": "📎 Istalgan xabar (rasm/video)", "callback_data": "adm:bc:copy"}],
         [{"text": f"🔗 Tugma: {btn[:20]}", "callback_data": "adm:bc:edit:btn"},
          {"text": f"🌐 URL: {url[:18]}", "callback_data": "adm:bc:edit:url"}],
-        [{"text": "🚫 Tugmasiz qilish", "callback_data": "adm:bc:nobtn"},
-         {"text": f"🎯 {_TARGETS[target]}", "callback_data": "adm:bc:tg"}],
+        [{"text": "🚫 Tugmasiz qilish", "callback_data": "adm:bc:nobtn"}],
+        # Kimga: uchala tanlov doim ko'rinadi, tanlangani belgilangan (yashirin aylanma tugma emas).
+        [{"text": ("✅ " if k == target else "") + _TARGET_SHORT[k], "callback_data": f"adm:bc:to:{k}"}
+         for k in _TARGETS],
         [{"text": "✅ Yuborishga tayyorlash", "callback_data": "adm:bc:send"}],
     ]
     return preview, _with_back(rows, "adm:bc")
@@ -823,6 +827,12 @@ async def handle_callback(tg: Telegram, db, chat_id: str, message_id: int, data:
         d["target"] = _NEXT_TARGET.get(d.get("target", "users"), "users")
         t, kb = _bc_composer_view(chat_id)
         await tg.edit_message(chat_id, message_id, t, reply_markup=kb)
+    elif action == "bc" and p[2] == "to" and len(p) == 4 and p[3] in _TARGETS:
+        d = _draft(chat_id)
+        if d.get("target") != p[3]:        # o'sha tugma qayta bosilsa Telegram «o'zgarmadi» xatosini bermasin
+            d["target"] = p[3]
+            t, kb = _bc_composer_view(chat_id)
+            await tg.edit_message(chat_id, message_id, t, reply_markup=kb)
     elif action == "bc" and p[2] == "target" and len(p) == 4 and p[3] in _TARGETS:
         _draft(chat_id)["target"] = p[3]
         t, kb = _bc_templates_view()

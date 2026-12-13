@@ -396,7 +396,10 @@ def test_broadcast_to_everyone_in_background():
         tg.fail_for["-1002"] = {"ok": False, "error_code": 403, "description": "Forbidden: bot was kicked"}
         tg.fail_for["2003"] = {"ok": False, "error_code": 403, "description": "Forbidden: bot was blocked by the user"}
         await send(tg, msg(ADMIN, "📨 Reklama yuborish"), cb(ADMIN, "adm:bc:tpl:0"))
-        await send(tg, cb(ADMIN, "adm:bc:tg"), cb(ADMIN, "adm:bc:tg"))   # users -> groups -> all
+        assert {"adm:bc:to:users", "adm:bc:to:groups", "adm:bc:to:all"} <= set(tg.buttons(ADMIN))
+        await send(tg, cb(ADMIN, "adm:bc:to:groups"))
+        assert handler.admin.BC_DRAFT[ADMIN]["target"] == "groups"
+        await send(tg, cb(ADMIN, "adm:bc:to:all"))
         assert handler.admin.BC_DRAFT[ADMIN]["target"] == "all"
         await send(tg, cb(ADMIN, "adm:bc:send"))
         assert tg.has(ADMIN, "Tasdiqlang") and "adm:bc:go" in tg.buttons(ADMIN)
