@@ -108,7 +108,9 @@ class StrictTG:
         return []
 
     def has(self, chat, fragment: str) -> bool:
-        return any(fragment in t for t in self.texts(chat))
+        """Bo'shliq turlari (pricing.fmt dagi tor bo'shliq) farqlanmaydi."""
+        norm = (lambda x: x.replace("\u202f", " ").replace("\xa0", " "))
+        return any(norm(fragment) in norm(t) for t in self.texts(chat))
 
     def clear(self) -> None:
         self.sent.clear()
@@ -189,7 +191,18 @@ class StrictTG:
             check_markup(p.get("reply_markup"))
             return self._rec("copy", p["chat_id"], src=(p["from_chat_id"], p["message_id"]))
         if method in ("sendPhoto", "sendDocument"):
-            return self._rec(method, p["chat_id"])
+            cap = p.get("caption") or ""
+            if cap:
+                assert len(check_html(cap)) <= 1024, f"caption > 1024"
+            check_markup(p.get("reply_markup"))
+            return self._rec(method, p["chat_id"], caption=cap, reply_markup=p.get("reply_markup"),
+                             file=p.get("photo") or p.get("document"))
+        if method == "editMessageCaption":
+            cap = p.get("caption") or ""
+            assert len(check_html(cap)) <= 1024, f"caption > 1024"
+            check_markup(p.get("reply_markup"))
+            return self._rec("caption", p["chat_id"], caption=cap, reply_markup=p.get("reply_markup"),
+                             edit_of=p.get("message_id"))
         if method == "getChatMember":
             return {"ok": True, "result": {"status": "member"}}
         return {"ok": True, "result": {}}

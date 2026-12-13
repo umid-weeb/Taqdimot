@@ -71,6 +71,7 @@ NAV: list[tuple[str, str]] = [
     ("📏 Son chegaralari", "limits"),
     ("🔔 Xabarnomalar", "ev"),
     ("🫂 Guruhlar", "groups"),
+    ("💳 To'lovlar", "pay"),
     ("🗂️ Testlarni boshqarish", "tests"),
     ("🧠 Quiz sozlamalari", "quiz"),
     ("📣 Majburiy obuna", "sub"),
@@ -149,6 +150,9 @@ async def open_section(tg: Telegram, db, chat_id: str, section: str) -> None:
         t, kb = await _ref_view(db)
     elif section == "groups":
         t, kb = await _groups_view(db)
+    elif section == "pay":
+        from . import payments  # kech import: payments admin'ni import qiladi
+        t, kb = await payments.section_view(db)
     elif section in ("svc", "limits", "ev", "quiz", "misc"):
         t, kb = await _cfg_view(db, section)
     else:
@@ -279,6 +283,7 @@ _CFG_TITLE = {"svc": "🧩 <b>Xizmatlar</b>\nO'chirilgan xizmat menyuda qoladi, 
               "ev": "🔔 <b>Admin xabarnomalari</b>\nQaysi hodisalar haqida xabar kelsin. Log-chat berilsa, hammasi o'sha yerga.",
               "quiz": "🧠 <b>Quiz sozlamalari</b>\n«Test yaratish» narxi — «💵 Narxlar» bo'limida.",
               "misc": "⚙️ <b>Boshqa sozlamalar</b>",
+              "pay": "💳 <b>To'lov limitlari</b>\nChek orqali to'ldirish: summa oralig'i va kunlik ariza soni.",
               "ref": "🎁 <b>Referal tizimi</b>"}
 _IDX = {spec.key: i for i, spec in enumerate(settings.SPECS)}
 
@@ -558,6 +563,9 @@ async def handle_owner_text(tg: Telegram, db, chat_id: str, text: str, msg_id: i
         PENDING.pop(str(chat_id), None)
         await tg.send_message(chat_id, "❌ Bekor qilindi.")
         return True
+    if mode.startswith("pay_"):
+        from . import payments
+        return await payments.on_admin_text(tg, db, str(chat_id), mode, text)
     if mode.startswith("aikey:"):
         name = mode.split(":", 1)[1]
         PENDING.pop(str(chat_id), None)

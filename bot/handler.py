@@ -8,7 +8,7 @@ import re
 import time
 
 from bot import (admin, ai, artdirect, author, bundles, config, db as dbm, designs, docs, events, infografika,
-                 krosvord, menu, partner, pptx_build, pricing, quiz, settings, slides, source, titul)
+                 krosvord, menu, partner, payments, pptx_build, pricing, quiz, settings, slides, source, titul)
 from bot.tg import Telegram
 
 log = logging.getLogger("buyurtma.handler")
@@ -248,6 +248,7 @@ async def _on_message(tg: Telegram, db, msg: dict) -> None:
     # tugma o'z vazifasini bajaradi. (Avval tugma matni API kalit bo'lib saqlanib qolar edi.)
     if chat_type == "private" and _is_nav(text):
         admin.PENDING.pop(chat_id, None)
+        payments.PAY.pop(chat_id, None)
         UPLOAD.pop(chat_id, None)
         FLOW.pop(chat_id, None)
         JOB.pop(chat_id, None)
@@ -258,6 +259,10 @@ async def _on_message(tg: Telegram, db, msg: dict) -> None:
     if (chat_type == "private" and admin.PENDING.get(chat_id) == "bc_copy" and not _is_nav(text)
             and await admin.is_admin(db, chat_id)):
         await admin.capture_copy(tg, chat_id, msg)
+        return
+
+    # balansni to'ldirish: summa yoki chek (rasm / PDF)
+    if chat_type == "private" and chat_id in payments.PAY and await payments.on_message(tg, db, chat_id, msg):
         return
 
     # buyurtma oqimi: .docx manba fayli
@@ -332,6 +337,7 @@ async def _on_message(tg: Telegram, db, msg: dict) -> None:
         await admin.start_broadcast(tg, chat_id)
     elif cmd == "/bekor":
         admin.PENDING.pop(chat_id, None)
+        payments.PAY.pop(chat_id, None)
         UPLOAD.pop(chat_id, None)
         FLOW.pop(chat_id, None)
         JOB.pop(chat_id, None)
@@ -575,7 +581,8 @@ def _topup_hint(chat_id: str, contact: str | None = None) -> str:
     """Balansni qanday to'ldirish: hozircha admin orqali (Click keyinroq). ID — admin topishi uchun."""
     contact = config.TOPUP_CONTACT if contact is None else contact
     who = f"admin {events.esc(contact)}" if contact else "admin"
-    return (f"💳 <b>To'ldirish:</b> {who} ga yozing va ID'ingizni yuboring: <code>{chat_id}</code>\n"
+    return (f"💳 <b>To'ldirish:</b> «🪙 Balans» → «💳 Balansni to'ldirish» (karta orqali, chek bilan) "
+            f"yoki {who} ga yozing, ID: <code>{chat_id}</code>\n"
             "🎁 Yoki «Bepul olish» orqali do'st taklif qilib bonus to'plang.")
 
 
@@ -822,6 +829,10 @@ async def _on_callback(tg: Telegram, db, cq: dict) -> None:
 
     if data.startswith("wz:"):
         await _flow_callback(tg, db, chat_id, cq, data)
+        return
+
+    if data.startswith("pay:"):                 # chek orqali to'lov (foydalanuvchi va admin tugmalari)
+        await payments.on_callback(tg, db, cq)
         return
 
     # test qo'shish (UPLOAD/AI holati handler'da — admin modulida emas)
@@ -1285,7 +1296,9 @@ async def _on_action(tg: Telegram, db, chat_id: str, uid: str, key: str) -> None
     if key == "u:balance":
         u = (await db.scalars(dbm.select(dbm.User).where(dbm.User.chat_id == chat_id))).first()
         await tg.send_message(chat_id, f"💰 Balans: <b>{pricing.fmt(u.balance if u else 0)}</b>\n\n"
-                                       + _topup_hint(chat_id, str(await settings.get(db, "misc:topup_contact"))))
+                                       + _topup_hint(chat_id, str(await settings.get(db, "misc:topup_contact"))),
+                              reply_markup={"inline_keyboard": [[{"text": "💳 Balansni to'ldirish",
+                                                                  "callback_data": "pay:start"}]]})
         return
     if key == "u:files":
         await _show_files(tg, db, chat_id)

@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from bot import admin, ai, db as dbm, events, handler, pricing, quiz, refs, settings, slides
+from bot import admin, ai, db as dbm, events, handler, payments, pricing, quiz, refs, settings, slides
 from tests.fakes import StrictTG, cb, msg, user
 
 ADMIN = "1000"
@@ -27,7 +27,7 @@ def env(tmp_path, monkeypatch):
             await conn.run_sync(dbm.Base.metadata.drop_all)
         await dbm.init_db()
     asyncio.run(reset())
-    for d in (handler.FLOW, handler.JOB, handler.TGEN, handler.UPLOAD, handler.PENDING_REF, admin.PENDING,
+    for d in (handler.FLOW, handler.JOB, handler.TGEN, handler.UPLOAD, handler.PENDING_REF, admin.PENDING, payments.PAY,
               admin.BC_DRAFT, quiz.group_states, quiz.solo_states, quiz.poll_map, dbm._SEEN_CHATS):
         d.clear()
     admin.BC_RUNNING["on"] = False

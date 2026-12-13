@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, Integer, String, Text, func, select
+from sqlalchemy import Boolean, DateTime, Index, Integer, String, Text, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -113,6 +113,34 @@ class Ledger(Base):
     service: Mapped[str] = mapped_column(String(64), default="")
     note: Mapped[str] = mapped_column(String(256), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+
+
+class Payment(Base):
+    """Chek orqali balansni to'ldirish arizasi: pending -> approved | rejected (bot/payments.py).
+
+    Ma'lumotlar bazasi darajasidagi kafolatlar (ilova tekshiruvi poyga holatida ham buzilmasin):
+      • bitta chek (file_unique_id) bir marta — UNIQUE;
+      • bir foydalanuvchida bir vaqtda bitta pending — qisman UNIQUE indeks (SQLite va PostgreSQL)."""
+    __tablename__ = "payments"
+    __table_args__ = (
+        Index("uq_payments_one_pending", "chat_id", unique=True,
+              sqlite_where=text("status = 'pending'"), postgresql_where=text("status = 'pending'")),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    chat_id: Mapped[str] = mapped_column(String(32), index=True)
+    amount: Mapped[int] = mapped_column(Integer)                      # foydalanuvchi yozgan summa
+    approved_amount: Mapped[int] = mapped_column(Integer, default=0)  # admin tasdiqlagan (o'zgartirgan bo'lishi mumkin)
+    card: Mapped[str] = mapped_column(String(160), default="")       # qaysi kartaga (raqam · egasi · bank)
+    kind: Mapped[str] = mapped_column(String(16), default="photo")   # photo | document
+    file_id: Mapped[str] = mapped_column(String(256))
+    file_unique_id: Mapped[str] = mapped_column(String(128), unique=True)
+    status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
+    reason: Mapped[str] = mapped_column(String(512), default="")
+    reviewed_by: Mapped[str] = mapped_column(String(32), default="")
+    admin_msgs: Mapped[str] = mapped_column(Text, default="")         # JSON [[chat_id, message_id], ...]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 _IS_SQLITE = config.DATABASE_URL.startswith("sqlite")

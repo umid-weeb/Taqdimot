@@ -35,6 +35,7 @@ GROUPS: list[tuple[str, str]] = [
     ("quiz", "🧠 Quiz"),
     ("svc", "🧩 Xizmatlar (yoqish/o'chirish)"),
     ("ev", "🔔 Admin xabarnomalari"),
+    ("pay", "💳 To'lov (chek) limitlari"),
     ("misc", "⚙️ Boshqa"),
 ]
 
@@ -62,6 +63,7 @@ EVENTS: list[tuple[str, str]] = [
     ("signup", "Yangi foydalanuvchi ro'yxatdan o'tdi"),
     ("referral", "Referal orqali qo'shildi"),
     ("topup", "Balans to'ldirildi"),
+    ("payment", "Chek orqali to'lov: yangi ariza / tasdiq / rad"),
     ("refund", "Pul qaytarildi (xato tufayli)"),
     ("group", "Bot guruhga qo'shildi/chiqarildi"),
     ("error", "Texnik xato"),
@@ -87,6 +89,9 @@ def _build() -> list[Spec]:
         Spec("quiz:max_q", "Bitta testda eng ko'p savol", "int", 50, 5, 100, "quiz"),
         Spec("ev:log_chat", "Xabarnomalar uchun chat/kanal ID (bo'sh = adminlarga)", "str", "", group="ev",
              hint="Masalan -1001234567890. Bot u yerda admin bo'lishi kerak. «-» = tozalash."),
+        Spec("pay:min", "Eng kam to'lov summasi (so'm)", "int", 5_000, 1_000, 10_000_000, "pay"),
+        Spec("pay:max", "Eng ko'p to'lov summasi (so'm)", "int", 2_000_000, 1_000, 50_000_000, "pay"),
+        Spec("pay:daily", "Bir foydalanuvchi kuniga nechta ariza", "int", 3, 1, 50, "pay"),
         Spec("misc:docx_kb", "Yuklanadigan .docx hajmi (KB)", "int", 2048, 100, 10_000, "misc"),
         Spec("misc:topup_contact", "To'ldirish uchun murojaat (@username)", "str", config.TOPUP_CONTACT, group="misc",
              hint="Masalan @admin. «-» = tozalash."),
@@ -181,6 +186,12 @@ async def set_value(db, key: str, raw) -> object:
         hi = value if key.startswith("max:") else cur[f"max:{svc}"]
         if lo > hi:
             raise ValueError(f"eng kam ({lo}) eng ko'pdan ({hi}) katta bo'lmasin")
+    if key in ("pay:min", "pay:max"):
+        cur = await get_all(db)
+        lo = value if key == "pay:min" else cur["pay:min"]
+        hi = value if key == "pay:max" else cur["pay:max"]
+        if lo > hi:
+            raise ValueError(f"eng kam summa ({lo}) eng ko'pdan ({hi}) katta bo'lmasin")
     await dbm.set_setting(db, f"cfg:{key}", _dump(spec, value))
     await db.commit()
     invalidate()
