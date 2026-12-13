@@ -578,3 +578,86 @@ def test_html_in_user_name_is_escaped_on_user_pages():
         assert tg.has("2003", "Ali &lt;b &amp; Co")
         assert sum("Ali &lt;b &amp; Co" in t for t in tg.texts("2003")) >= 2
     run(go())
+
+
+# ------------------------------------------------------------------ dushman matn: har bir maydonda `<` va `&`
+H = "C++ <vector> & STL"
+
+
+def test_hostile_text_in_slides_topic_author_and_ai_title(monkeypatch):
+    """O'quvchi mavzusi `C++ <vector> & STL` — oddiy holat. To'lovdan keyingi caption rad etilsa, fayl yetmaydi."""
+    async def fake_generate(topic, **k):
+        d = json.loads(json.dumps(DECK))
+        d["title"] = topic + " " + "& <i>" * 400           # AI sarlavhasi uzun va HTML belgili
+        d["topic_en"] = "STL"
+        return d
+    monkeypatch.setattr(slides, "generate", fake_generate)
+
+    async def go():
+        tg = StrictTG()
+        await add_user("2001", 5000)
+        await send(tg, msg("2001", "🖥️ Taqdimot (Slayd)"), cb("2001", "wz:src:topic"), msg("2001", H),
+                   msg("2001", "Ali <b>Vali & Co"), msg("2001", "5"), cb("2001", "dz:mode:auto"))
+        doc = tg.last("2001", "document")
+        assert doc["data"][:2] == b"PK" and len(doc["caption"]) <= 1024
+        assert await balance("2001") == 2000                   # yetkazildi — pul qaytarilmadi
+        assert any("Yangi ish" in t and "C++ &lt;vector&gt; &amp; STL" in t for t in tg.texts(ADMIN))
+    run(go())
+
+
+def test_hostile_text_in_docx_name_and_guessed_topic(monkeypatch):
+    stub_deck(monkeypatch)
+
+    async def go():
+        tg = StrictTG()
+        await add_user("2001", 5000)
+        tg.files["F"] = _docx([H] + ["Shablonlar va konteynerlar haqida matn. " * 10])
+        await send(tg, msg("2001", "🖥️ Taqdimot (Slayd)"), cb("2001", "wz:src:file"),
+                   msg("2001", document={"file_id": "F", "file_name": "a<b>&c.docx", "file_size": 4000}))
+        assert tg.has("2001", "&lt;vector&gt;")
+        await send(tg, cb("2001", "wz:name:skip"), cb("2001", "wz:n:5"), cb("2001", "dz:mode:auto"))
+        assert tg.last("2001", "document")["data"][:2] == b"PK"
+        assert any("ab&amp;c.docx" in t for t in tg.texts(ADMIN))        # <> olib tashlanadi, & escape
+    run(go())
+
+
+def test_hostile_text_in_quiz_krosvord_and_document(monkeypatch):
+    async def fake_docs(key, topic, lang="uz", info=None, progress=None, size=None):
+        if progress:
+            await progress("bo'limlar…")
+        return [(b"PK fake", "referat.docx", f"✅ <b>{events.esc(topic)}</b>\n" + "📄 " + "x" * 2000)]
+    monkeypatch.setattr(handler.docs, "generate", fake_docs)
+
+    async def go():
+        tg = StrictTG()
+        await add_user("2001", 20000)
+        await send(tg, msg("2001", "🧠 Quiz / Test"), cb("2001", "quizmenu:create"), cb("2001", "wz:src:topic"),
+                   msg("2001", H), msg("2001", "5"))
+        assert "2001" in quiz.solo_states
+        assert any("Quiz boshlandi" in t and "&lt;vector&gt;" in t for t in tg.texts(ADMIN))
+        await send(tg, msg("2001", "/bekor"))
+        await send(tg, msg("2001", "🗒️ Referat"), cb("2001", "wz:src:topic"), msg("2001", H),
+                   msg("2001", "10"), cb("2001", "titul:skip"))
+        doc = tg.last("2001", "document")
+        assert doc["filename"] == "referat.docx" and len(doc["caption"]) <= 1024
+    run(go())
+
+
+def test_hostile_text_in_admin_search_and_settings():
+    async def go():
+        tg = StrictTG()
+        await add_user("2001", 0, name="Ali")
+        await send(tg, msg(ADMIN, "🔎 Foydalanuvchi qidirish"), msg(ADMIN, H))
+        i = next(i for i, s in enumerate(settings.SPECS) if s.key == "misc:topup_contact")
+        await send(tg, cb(ADMIN, f"adm:cfg:e:{i}"), msg(ADMIN, "@a <b> & c"))
+        await send(tg, msg("2001", "🪙 Balans"))
+        assert tg.has("2001", "@a &lt;b&gt; &amp; c")
+    run(go())
+
+
+def test_clip_never_breaks_html():
+    import re as _re
+    s = "✅ <b>" + events.esc("A & <B> " * 300) + "</b>"
+    out = events.clip(s, 1024)
+    assert len(out) <= 1024 and "<" not in out and not _re.search(r"&(?!amp;|lt;|gt;)", out)
+    assert events.clip("<b>qisqa</b>", 1024) == "<b>qisqa</b>"

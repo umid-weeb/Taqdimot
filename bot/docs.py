@@ -17,6 +17,7 @@ AI yo'q → AIError.
 from __future__ import annotations
 
 import asyncio
+import html
 import io
 import logging
 import math
@@ -645,7 +646,7 @@ async def generate(key: str, topic: str, lang: str = "uz", info: dict | None = N
         data, pages = await asyncio.to_thread(_build_academic, spec, d, lang, info)
         n_refs, extra = len(d["sources"]), f"~{pages} bet"
     src = f" · {n_refs} ta real manba (matnda [n] havolalar)" if n_refs else ""
-    caption = f"✅ <b>{d['title']}</b>\n📄 {spec.name} — {extra}{src}"
+    caption = f"✅ <b>{html.escape(str(d['title']), quote=False)}</b>\n📄 {spec.name} — {extra}{src}"
     if needs_titul(key) and not info.get("fio"):
         caption += "\n✏️ Titul ma'lumotlarini kiritish: ⚙️ Sozlamalar → 🎓 Titul"
     return [(data, _fname(spec.prefix, topic), caption)] + out

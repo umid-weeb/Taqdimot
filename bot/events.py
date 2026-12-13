@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import html
+import re
 import logging
 
 from . import config, db as dbm, settings
@@ -20,6 +21,23 @@ _TASKS: set[asyncio.Task] = set()
 
 def esc(s) -> str:
     return html.escape(str(s if s is not None else ""), quote=False)
+
+
+_TAG = re.compile(r"<[^>]*>")
+
+
+def clip(text: str, limit: int) -> str:
+    """HTML matnni Telegram chegarasiga xavfsiz qisqartiradi. Oddiy `[:n]` teg yoki `&amp;` ni
+    yarmidan kesib, xabarni rad ettirardi (fayl yetkazilmay qolardi). Sig'sa — o'zgarmaydi;
+    sig'masa — teglar olib tashlanib, oddiy matn qisqartiriladi va qayta escape qilinadi."""
+    if len(text) <= limit:
+        return text
+    plain = html.unescape(_TAG.sub("", text))
+    out = esc(plain)
+    while len(out) > limit:
+        plain = plain[:max(0, len(plain) - max(1, len(out) - limit))]
+        out = esc(plain.rstrip() + "…")
+    return out
 
 
 def who(frm: dict | None, fallback_id: str = "") -> str:

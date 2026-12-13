@@ -9,6 +9,7 @@ Yozilganda kesh darhol bo'shatiladi.
 """
 from __future__ import annotations
 
+import html
 import time
 from dataclasses import dataclass
 
@@ -207,5 +208,5 @@ def show(spec: Spec, value) -> str:
     if spec.kind == "bool":
         return "🟢 yoqilgan" if value else "🔴 o'chiq"
     if spec.kind == "str":
-        return f"<code>{value}</code>" if value else "—"
+        return f"<code>{html.escape(str(value), quote=False)}</code>" if value else "—"
     return f"{value:,}".replace(",", " ")

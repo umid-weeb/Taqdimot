@@ -574,7 +574,7 @@ async def _pick_design(tg: Telegram, db, chat_id: str, key: str, name: str) -> N
 def _topup_hint(chat_id: str, contact: str | None = None) -> str:
     """Balansni qanday to'ldirish: hozircha admin orqali (Click keyinroq). ID — admin topishi uchun."""
     contact = config.TOPUP_CONTACT if contact is None else contact
-    who = f"admin {contact}" if contact else "admin"
+    who = f"admin {events.esc(contact)}" if contact else "admin"
     return (f"💳 <b>To'ldirish:</b> {who} ga yozing va ID'ingizni yuboring: <code>{chat_id}</code>\n"
             "🎁 Yoki «Bepul olish» orqali do'st taklif qilib bonus to'plang.")
 
@@ -701,8 +701,10 @@ async def _run_generation(tg: Telegram, chat_id: str, st: dict) -> None:
     fname = re.sub(r"[^\w\s-]", "", topic)[:40].strip().replace(" ", "_") or "taqdimot"
     count = len(deck.get("slides", []))
     res = await tg.send_document(chat_id, data, f"{fname}.pptx",
-                                 caption=f"✅ <b>{events.esc(deck.get('title', topic))[:300]}</b>\n"
-                                         f"📊 {count} slayd (adabiyotlar bilan)  ·  🎨 {events.esc(bundle_name)} — tayyor!")
+                                 caption=events.clip(
+                                     f"✅ <b>{events.esc(str(deck.get('title') or topic)[:300])}</b>\n"
+                                     f"📊 {count} slayd (adabiyotlar bilan)  ·  🎨 {events.esc(bundle_name)} — tayyor!",
+                                     1024))
     if res.get("ok"):
         await _record(chat_id, label, topic, res)
         await say("✅ Taqdimot tayyor! 🎉")
@@ -1326,14 +1328,14 @@ async def _run_job(tg: Telegram, chat_id: str, key: str, topic: str, info: dict 
     try:
         if key == "tool:krosvord":
             puzzle, answers, clues = await krosvord.generate(topic, lname, count)
-            res = await tg.send_photo(chat_id, puzzle, caption=f"🧩 <b>Krossvord</b> — {events.esc(topic)}"[:1000])
+            res = await tg.send_photo(chat_id, puzzle, caption=events.clip(f"🧩 <b>Krossvord</b> — {events.esc(topic)}", 1024))
             await tg.send_message(chat_id, clues)
             await tg.send_photo(chat_id, answers, caption="✅ Javoblar")
             await _record(chat_id, "🧩 Krossvord", topic, res)
             await done("✅ Krossvord tayyor! 🎉")
         elif key == "tool:infografika":
             png, caption = await infografika.generate(topic, lname, count)
-            res = await tg.send_photo(chat_id, png, caption=caption[:1000])
+            res = await tg.send_photo(chat_id, png, caption=events.clip(caption, 1024))
             await _record(chat_id, "📊 Infografika", topic, res)
             await done("✅ Infografika tayyor! 🎉")
         else:  # insho + barcha hujjat turlari
@@ -1346,10 +1348,10 @@ async def _run_job(tg: Telegram, chat_id: str, key: str, topic: str, info: dict 
                         pass
             files = await docs.generate(key, topic, lang, info=info, progress=progress, size=count)
             data, fname, caption = files[0]
-            res = await tg.send_document(chat_id, data, fname, caption=caption[:1000])
+            res = await tg.send_document(chat_id, data, fname, caption=events.clip(caption, 1024))
             await _record(chat_id, label, topic, res)
             for extra, ename, ecap in files[1:]:      # maqola: Acta NUUz .tex
-                await tg.send_document(chat_id, extra, ename, caption=ecap[:1000])
+                await tg.send_document(chat_id, extra, ename, caption=events.clip(ecap, 1024))
             await done(f"✅ {label} tayyor! 🎉")
         if not (res or {}).get("ok"):
             await _refund(chat_id, charged, tg, key)   # fayl yetkazilmadi — kreditni qaytaramiz

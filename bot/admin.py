@@ -340,7 +340,12 @@ async def _groups_view(db) -> tuple[str, dict]:
         uname = f" @{c.username}" if c.username else ""
         lines.append(f"• {events.esc(c.title or '—')}{events.esc(uname)} · <code>{c.chat_id}</code> · quiz {c.quizzes}")
     rows = [[{"text": "📨 Guruhlarga reklama", "callback_data": "adm:bc:target:groups"}]]
-    return "\n".join(lines)[:3900], _with_back(rows)
+    out: list[str] = []
+    for ln in lines:                      # qatorlar butunligicha: `[:n]` teg/`&amp;` ni yarmidan kesardi
+        if sum(len(x) + 1 for x in out) + len(ln) > 3900:
+            break
+        out.append(ln)
+    return "\n".join(out), _with_back(rows)
 
 
 def _since(days: int):
