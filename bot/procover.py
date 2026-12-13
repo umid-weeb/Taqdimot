@@ -11,6 +11,8 @@ import io
 from functools import lru_cache
 from pathlib import Path
 
+from . import bundles
+
 W, H = 1920, 1080
 FONTS = Path(__file__).resolve().parent / "assets" / "fonts"
 RGB = tuple[int, int, int]
@@ -132,7 +134,7 @@ def _photo(data: bytes | None, w: int, h: int, treat: str, ink: RGB, accent: RGB
 class _Ctx:
     def __init__(self, b: dict, title: str, subtitle: str, agenda, total, image):
         from PIL import Image, ImageDraw
-        p = b.get("palette") or {}
+        p = bundles.palette(b.get("id", "")) or b.get("palette") or {}
         self.bg, self.ink, self.muted = _c(p.get("bg")), _c(p.get("fg")), _c(p.get("muted"))
         self.surface, self.accent, self.accent2 = _c(p.get("card_bg")), _c(p.get("accent")), _c(p.get("accent2"))
         f = b.get("fonts") or {}

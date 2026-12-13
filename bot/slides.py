@@ -25,8 +25,8 @@ log = logging.getLogger("buyurtma.slides")
 LAYOUTS = {"title", "bento_cards", "two_column", "stat_grid", "flowchart",
            "comparison_table", "quote", "image_showcase", "timeline", "closing"}
 
-# Rasm qo'yiladigan slayd ulushi (kechikish va API chaqiruvini nazorat qilish uchun).
-MAX_PHOTOS = 5
+# Eski chegara (har ikkinchi slayd, 5 tagacha) olib tashlandi: endi har kontent slaydida rasm bor.
+MAX_PHOTOS = 20
 
 _PLANNER_SYS = (
     "Siz tajribali taqdimot arxitektorisiz. Berilgan mavzu bo'yicha ilmiy-mantiqiy, "
@@ -305,58 +305,89 @@ def _slide_title(slide: dict) -> str:
     return ""
 
 
+# Kartochkali layoutlar rasm topilganda «rasm + matn» (image_showcase) ga o'tadi.
+_INLINE_LAYOUTS = ("bento_cards", "two_column", "image_showcase")
+ENRICH_TIMEOUT = 40.0      # sekin Wikimedia pullik buyurtmani to'xtatib qo'ymasin
+_SEARCH_CONCURRENCY = 6
+
+
+def _english_query(sec: dict, topic_en: str, title: str) -> str:
+    """Faqat inglizcha qidiruv: reja image_query; bo'lmasa inglizcha mavzu + slayd sarlavhasi tarjimasi.
+    Xom o'zbekcha sarlavha bilan qidirilmaydi (noto'g'ri rasm — «harbiy kema» — shu yo'ldan tushardi)."""
+    q = (sec.get("image_query") or "").strip()
+    if q and all(ord(c) < 128 for c in q):
+        return q[:120]
+    tr = images.uz_to_en(title) if title else ""
+    base = topic_en.strip()
+    if tr and all(ord(c) < 128 for c in tr) and tr.lower() not in base.lower():
+        return f"{base} {tr}".strip()[:120]
+    return base
+
+
 async def _enrich_images(deck: dict, sections: list[dict], topic: str, topic_en: str, lang: str) -> None:
-    """Mavzuga mos fotolarni slaydlarga ulaydi (muqova hero + content slaydlar).
+    """Har bir kontent slaydiga mavzuga mos, litsenziyasi toza rasm (Wikimedia Commons / Wikipedia).
 
-    Qidiruv sinxron (httpx) — asyncio.to_thread bilan parallel bajariladi.
-    Faqat MAX_PHOTOS tagacha, noto'g'ri rasm tushmasligi uchun relevant_only."""
+    Tartib: slaydning o'z so'rovi -> mavzu bo'yicha umumiy rasm hovuzi (takrorsiz). Rasm topilmagan
+    slaydni pptx_v2 dizaynga mos vizual (motiv) bilan to'ldiradi — bo'sh slayd qolmaydi.
+    `must` filtri saqlanadi: noto'g'ri rasm umuman rasm yo'qligidan yomonroq."""
     slides = deck["slides"]
-    must = topic_en or topic
+    if not slides:
+        return
+    last = len(slides) - 1
+    content = [i for i, sl in enumerate(slides)
+               if i and not sl.get("references") and not (i == last and sl.get("layout") == "closing")
+               and not any(e.get("type") == "image" for e in sl.get("elements", []))]
 
-    # har slaydga qidiruv iborasi: reja image_query, bo'lmasa slayd sarlavhasi
-    queries: dict[int, str] = {}
-    for i, sl in enumerate(slides):
-        if sl["layout"] in ("title", "closing", "quote", "comparison_table", "stat_grid"):
-            if sl["layout"] != "title":
-                continue
-        sec = sections[i] if i < len(sections) else {}
-        q = (sec.get("image_query") or "").strip() or _slide_title(sl) or topic
-        queries[i] = q
-
-    # muqova (hero) — landshaft foto
-    async def _cover():
-        return await asyncio.to_thread(images.search_photos, queries.get(0) or topic,
-                                       limit=1, lang=lang, prefer_photo=True, must=must)
-
-    # content slaydlar — birini qoldirib boyitamiz (xilma-xillik uchun)
-    content_idx = [i for i in queries if i != 0][:MAX_PHOTOS * 2:1]
-    content_idx = content_idx[::2][:MAX_PHOTOS]  # har ikkinchisi
-
-    async def _one(i: int):
-        res = await asyncio.to_thread(images.search_photos, queries[i], limit=1, lang=lang, must=must)
-        return i, res
-
-    cover_task = asyncio.create_task(_cover())
-    content_results = await asyncio.gather(*[_one(i) for i in content_idx], return_exceptions=True)
+    def _plan_queries() -> tuple[str, dict[int, str], str]:   # uz_to_en — sinxron HTTP, shuning uchun threadda
+        ten = (topic_en or images.uz_to_en(topic) or topic).strip()
+        qs = {i: _english_query(sections[i] if i < len(sections) else {}, ten, _slide_title(slides[i]))
+              for i in content}
+        return ten, qs, _english_query(sections[0] if sections else {}, ten, "")
 
     try:
-        cover = await cover_task
-    except Exception:  # noqa: BLE001
-        cover = []
-    if cover:
-        img = cover[0]
-        slides[0]["elements"].append(_image_el(img, role="hero"))
+        topic_en, queries, cover_q = await asyncio.wait_for(asyncio.to_thread(_plan_queries), 15)
+    except asyncio.TimeoutError:
+        topic_en = topic_en or topic
+        queries, cover_q = {i: topic_en for i in content}, topic_en
+    must = topic_en
+    sem = asyncio.Semaphore(_SEARCH_CONCURRENCY)
 
-    for res in content_results:
-        if isinstance(res, Exception) or not res:
+    async def _search(q: str, limit: int, photo: bool = False) -> list[dict]:
+        async with sem:
+            try:
+                return await asyncio.to_thread(images.search_photos, q, limit=limit, lang="en",
+                                               prefer_photo=photo, must=must)
+            except Exception as exc:  # noqa: BLE001
+                log.info("rasm qidiruvi xato (%s): %s", q, exc)
+                return []
+
+    async def _all():
+        cover = asyncio.create_task(_search(cover_q, 2, True))
+        pool = asyncio.create_task(_search(topic_en, max(8, len(content) + 2)))
+        own = await asyncio.gather(*[_search(queries[i], 3) for i in content])
+        return await cover, await pool, own
+
+    try:
+        cover, pool, own = await asyncio.wait_for(_all(), ENRICH_TIMEOUT)
+    except asyncio.TimeoutError:
+        log.info("rasm qidiruvi %ss dan oshdi — topilganicha qoladi", ENRICH_TIMEOUT)
+        return
+
+    used: set[str] = set()
+    if cover:
+        slides[0]["elements"].append(_image_el(cover[0], role="hero"))
+        used.add(cover[0]["url"])
+    for i, found in zip(content, own):
+        pick = next((im for im in list(found) + list(pool) if im["url"] not in used), None)
+        if not pick:
             continue
-        i, found = res
-        if not found:
-            continue
-        img = found[0]
-        slides[i]["elements"].append(_image_el(img, role="inline"))
-        if slides[i]["layout"] in ("bento_cards", "two_column"):
-            slides[i]["layout"] = "image_showcase"
+        used.add(pick["url"])
+        sl = slides[i]
+        # pptx_v2 rasmni har layoutda ko'rsatadi: kartochkali slayd «rasm + matn» bo'ladi, jadval/vaqt
+        # chizig'i/raqamlar/sxema esa o'ng ustunda rasm bilan; o'rtadagi bo'lim slaydi ham rasmli.
+        sl["elements"].append(_image_el(pick, role="inline"))
+        if sl.get("layout") in _INLINE_LAYOUTS or sl.get("layout") == "closing":
+            sl["layout"] = "image_showcase"
 
 
 def _image_el(img: dict, role: str) -> dict:

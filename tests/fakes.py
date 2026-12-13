@@ -141,6 +141,9 @@ class StrictTG:
             plain = check_html(caption)
             assert len(plain) <= 1024, f"caption {len(plain)} > 1024"
         check_markup(reply_markup)
+        data = kw.get("data")
+        if isinstance(data, (bytes, bytearray)):   # Bot API: yuklanadigan fayl ≤ 50 MB (rasm ≤ 10 MB)
+            assert len(data) <= (10 if kind == "photo" else 50) * 1024 * 1024, f"{kind} {len(data)} bayt — juda katta"
         res = self._rec(kind, chat_id, caption=caption, reply_markup=reply_markup, **kw)
         if res.get("ok"):
             res["result"][{"photo": "photo", "document": "document", "animation": "animation"}.get(kind, "document")] = (

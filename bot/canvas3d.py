@@ -137,7 +137,9 @@ def look_of(key: str) -> Look:
     dark = pal.dark_field()
     if _lum(dark) > 0.22:
         dark = _mix(dark, (0, 0, 0), 0.45)
-    cream = pal.card if _lum(pal.card) > 0.82 else _mix(pal.bg, (255, 255, 255), 0.6) if pal.light else (241, 238, 231)
+    # och kartalar ham oq emas: dizaynning rangli fonidan (bot/ground.py) — qorong'i dizaynda aksent tusidan
+    from . import ground
+    cream = pal.bg if pal.light else ground._rgb(ground.tint("%02X%02X%02X" % tuple(pal.accent)))
     acc = pal.accent
     if _lum(acc) < 0.28:                                    # to'q fonda ham ko'rinsin
         acc = _mix(acc, (255, 255, 255), 0.3)

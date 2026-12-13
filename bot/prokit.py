@@ -149,6 +149,12 @@ class Kit:
             self.statement(c, p, idx, total, deck_title)
             return True
         self.header(c, p, idx)
+        if v._side_image(c, p) or layout == "image_showcase":
+            # Kit tanalari rasm chizmaydi; rasmli slayd klassik tana (o'ng ustunda rasm) bilan, lekin kitning
+            # o'z sarlavha/pastki qismi bilan chiziladi — har kontent slaydida rasm (mijoz talabi).
+            v.content_body(c, "bento_cards" if layout == "closing" else layout, p)
+            self.footer(c, p, idx, total, deck_title)
+            return True
         fn = self.bodies().get(layout)
         if not fn and layout in ("bento_cards", "closing", "quote") and not p["cards"] and p["texts"] and \
                 not (p["stats"] or p["steps"] or p["events"]):

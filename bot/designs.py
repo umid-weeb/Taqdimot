@@ -11,6 +11,8 @@ fayllar avtomatik tozalanadi.
 """
 from __future__ import annotations
 
+import contextvars
+import io as _io
 import logging
 import threading
 import os
@@ -26,7 +28,7 @@ PREVIEW_DIR = config.DATA_DIR / "previews"
 PREVIEW_DIR.mkdir(exist_ok=True)
 
 DEFAULT_KEY = "minimal"
-RENDER_VERSION = 4  # jasur editorial redizayn
+RENDER_VERSION = 5  # rangli fon (bot/ground.py) — eski oq preview keshi yangilanadi
 
 W, H = 960, 540
 SC = 2
@@ -379,12 +381,43 @@ def _piece_motif(dr, box, pal: "Pal", col, alpha=0.9):
 
 
 # ============================================================ full-bleed photo
+# Muqova uchun haqiqiy mavzu rasmi (hero). cover_png o'rnatadi; _photo uni motiv o'rniga qo'yadi.
+# Karusel preview'ida rasm yo'q — u yerda dizayn motivi ko'rinadi.
+_HERO: contextvars.ContextVar = contextvars.ContextVar("cover_hero", default=None)
+
+
+def _hero_photo(base, rect, pal: "Pal", data: bytes) -> bool:
+    """Rasmni panelga cover-crop qilib qo'yadi. To'liq fonda sarlavha o'qilishi uchun qoraytiriladi."""
+    from PIL import Image
+    try:
+        im = Image.open(_io.BytesIO(data))
+        im.load()
+        im = im.convert("RGB")
+    except Exception:  # noqa: BLE001 — o'qib bo'lmaydigan rasm: motiv qoladi
+        return False
+    x0, y0, x1, y1 = [int(v * SC) for v in rect]
+    bw, bh = x1 - x0, y1 - y0
+    if bw <= 2 or bh <= 2 or im.width < 64 or im.height < 64:
+        return False
+    r = max(bw / im.width, bh / im.height)
+    im = im.resize((max(bw, int(im.width * r + 1)), max(bh, int(im.height * r + 1))), Image.LANCZOS)
+    left, top = (im.width - bw) // 2, int((im.height - bh) * 0.3)
+    im = im.crop((left, top, left + bw, top + bh))
+    full = bw >= base.width * 0.9 and bh >= base.height * 0.9
+    im = Image.blend(im, Image.new("RGB", im.size, pal.dark_field()), 0.52 if full else 0.08)
+    base.paste(im, (x0, y0))
+    return True
+
+
 def _photo(base, rect, pal: "Pal", tone: str = "", motif_alpha: float = 0.9):
     """To'liq-bleed "foto" paneli: duotone/sepia/ink gradient + yirik piece motivi + vignette.
 
     pptx_v2 ham aynan shu PNG panelini baka qiladi (hero rasm topilmasa), shunda
     preview real .pptx ga mos tushadi."""
     from PIL import Image, ImageDraw, ImageFilter
+    hero = _HERO.get()
+    if hero and _hero_photo(base, rect, pal, hero):
+        return
     tone = tone or pal.photo_tone()
     x0, y0, x1, y1 = [int(v * SC) for v in rect]
     bw, bh = x1 - x0, y1 - y0
@@ -572,6 +605,21 @@ def _compose(key: str, title: str, subtitle: str, agenda, lab: dict):
     return base
 
 
+def motif_png(key: str, variant: int = 0, w: int = 1200, h: int = 900) -> bytes:
+    """Rasm topilmagan slayd uchun dizaynga mos vizual (JPEG): dizaynning o'z rangi va motivi
+    (rays, girih, strata…) — bo'sh oq joy emas. `variant` ohangni almashtiradi (ketma-ket slaydlar
+    bir xil ko'rinmasin). pptx_v2 uni oddiy rasm kabi o'ng ustunga yoki rasm joyiga qo'yadi."""
+    import io
+    from PIL import Image
+    pal = Pal(key if bundles.get(key) else DEFAULT_KEY)
+    tones = [pal.photo_tone(), "accent", "duotone", "ink"]
+    base = Image.new("RGB", (w * SC, h * SC), pal.bg)
+    _photo(base, (0, 0, w, h), pal, tones[variant % len(tones)])
+    buf = io.BytesIO()
+    base.resize((w, h), Image.LANCZOS).save(buf, "JPEG", quality=86)
+    return buf.getvalue()
+
+
 def cover_png(key: str, title: str, subtitle: str = "", agenda=None, total: int | None = None,
               image: bytes | None = None) -> bytes:
     """Real .pptx muqovasi uchun PNG (1920×1080) — karusel preview'i bilan AYNAN bir renderer.
@@ -592,7 +640,11 @@ def cover_png(key: str, title: str, subtitle: str = "", agenda=None, total: int 
            "foot": (subtitle or "OsonSlayd")[:48],
            "mono_tag": (subtitle or "")[:28]}
     buf = io.BytesIO()
-    _compose(key if bundles.is_known(key) else DEFAULT_KEY, title, subtitle, agenda, lab).save(buf, "PNG")
+    token = _HERO.set(image)
+    try:
+        _compose(key if bundles.is_known(key) else DEFAULT_KEY, title, subtitle, agenda, lab).save(buf, "PNG")
+    finally:
+        _HERO.reset(token)
     return buf.getvalue()
 
 

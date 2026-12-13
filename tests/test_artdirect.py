@@ -63,7 +63,7 @@ def test_fallback_without_ai_is_topic_aware():
 
 def test_ephemeral_registry_is_bounded_and_readable():
     first = bundles.register_ephemeral({"name": "t", "palette": {"bg": "#FFFFFF"}}, key="first-test")
-    assert bundles.is_known(first) and bundles.palette(first)["bg"] == "FFFFFF"
+    assert bundles.is_known(first) and bundles.palette(first)["bg"] != "FFFFFF"   # oq fon yo'q (bot/ground.py)
     for i in range(bundles._EPH_MAX + 5):
         bundles.register_ephemeral({"name": f"n{i}"})
     assert len(bundles._EPHEMERAL) <= bundles._EPH_MAX

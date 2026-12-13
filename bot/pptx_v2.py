@@ -739,7 +739,8 @@ class Canvas:
                 # a hand-drawn template's own drawing: whole, laid into the board
                 data, cover = _ink_blend(data, self.t), False
             if cover:
-                data = _treat_image(data, self.t)
+                if not url.startswith("motif:"):     # motiv allaqachon dizayn rangida
+                    data = _treat_image(data, self.t)
                 pic = self.slide.shapes.add_picture(io.BytesIO(data), px(x), px(y), px(w), px(h))
                 img_r, box_r = iw / ih, w / h
                 if img_r > box_r:
@@ -966,14 +967,14 @@ def chart_block(c: Canvas, ch: dict, x, y, w, h) -> None:
         ca.tick_labels.font.color.rgb = rgb(t.fg)
 
 
-def timeline(c: Canvas, events: List[dict]) -> None:
+def timeline(c: Canvas, events: List[dict], bx: float = PAD_X, bw: float = BODY_W) -> None:
     lst = events[:6]
     n = len(lst)
-    col = BODY_W / n
+    col = bw / n
     axis_y = BODY_Y + 130
-    c.bar(PAD_X + col / 2, axis_y - 1, col * (n - 1), 2, _mix(c.t.bg, c.t.accent, 0.5))
+    c.bar(bx + col / 2, axis_y - 1, col * (n - 1), 2, _mix(c.t.bg, c.t.accent, 0.5))
     for i, ev in enumerate(lst):
-        cx = PAD_X + col * i + col / 2
+        cx = bx + col * i + col / 2
         c.text(cx - col / 2 + 8, axis_y - 66, col - 16, 34, ev["date"], 24, c.t.accent, font=MONO, bold=True, align=PP_ALIGN.CENTER)
         c.rect(cx - 9, axis_y - 9, 18, 18, c.t.bg, c.t.accent, shape=MSO_SHAPE.OVAL).line.width = Pt(2)
         c.text(cx - col / 2 + 10, axis_y + 34, col - 20, 56, ev["title"], 20, c.t.fg, font=DISPLAY, bold=True, align=PP_ALIGN.CENTER)
@@ -981,11 +982,11 @@ def timeline(c: Canvas, events: List[dict]) -> None:
             c.text(cx - col / 2 + 10, axis_y + 96, col - 20, 150, ev["desc"], 15, c.t.muted, align=PP_ALIGN.CENTER, spacing=1.15)
 
 
-def table(c: Canvas, tb: dict) -> None:
+def table(c: Canvas, tb: dict, bx: float = PAD_X, bw: float = BODY_W) -> None:
     t = c.t
     cols, rows = tb["columns"], tb["rows"]
     row_h = min(64, BODY_H / (len(rows) + 1))
-    shape = c.slide.shapes.add_table(len(rows) + 1, len(cols), px(PAD_X), px(BODY_Y), px(BODY_W), px(row_h * (len(rows) + 1)))
+    shape = c.slide.shapes.add_table(len(rows) + 1, len(cols), px(bx), px(BODY_Y), px(bw), px(row_h * (len(rows) + 1)))
     tbl = shape.table
     # drop the built-in style so our fills are what you see
     tbl_pr = shape._element.graphic.graphicData.tbl.tblPr
@@ -1011,11 +1012,11 @@ def table(c: Canvas, tb: dict) -> None:
             run.font.color.rgb = rgb(t.on_accent if head else t.fg)
 
 
-def flow(c: Canvas, steps: List[dict]) -> None:
+def flow(c: Canvas, steps: List[dict], bx: float = PAD_X, bw: float = BODY_W) -> None:
     lst = steps[:5]
     n = len(lst)
     gap = 20
-    w = (BODY_W - gap * (n - 1)) / n
+    w = (bw - gap * (n - 1)) / n
     inner = w - 40
     ts = fit([st["title"] for st in lst], inner, 3 * 22 * 1.2, 22 if n <= 3 else 20, 13, em=EM_BOLD, spacing=1.0)
     t_h = max(text_h(st["title"], inner, ts, em=EM_BOLD, spacing=1.0) for st in lst)
@@ -1023,9 +1024,9 @@ def flow(c: Canvas, steps: List[dict]) -> None:
     ds = fit([st["desc"] for st in lst], inner, room, 19 if n <= 3 else 17, 12)
     card_h = max(90, min(BODY_H - 78, 22 + t_h + 14 + max(text_h(st["desc"], inner, ds) for st in lst) + 26))
     top = BODY_Y + max(0, (BODY_H - 78 - card_h) / 2)
-    c.line(PAD_X + w / 2, top + 28, PAD_X + BODY_W - w / 2, top + 28, c.t.accent, 1.5, dash=True)
+    c.line(bx + w / 2, top + 28, bx + bw - w / 2, top + 28, c.t.accent, 1.5, dash=True)
     for i, st in enumerate(lst):
-        x = PAD_X + i * (w + gap)
+        x = bx + i * (w + gap)
         circle = c.rect(x + w / 2 - 28, top, 56, 56, c.t.bg, c.t.accent, shape=MSO_SHAPE.OVAL)
         circle.line.width = Pt(2)
         c.text(x + w / 2 - 28, top, 56, 56, f"{st['num']:02d}", 22, c.t.accent, font=MONO, bold=True,
@@ -1036,15 +1037,15 @@ def flow(c: Canvas, steps: List[dict]) -> None:
             c.text(x + 20, top + 100 + t_h + 14, inner, card_h - t_h - 50, st["desc"], ds, c.t.muted, spacing=1.15)
 
 
-def stat_grid(c: Canvas, stats: List[dict]) -> None:
+def stat_grid(c: Canvas, stats: List[dict], bx: float = PAD_X, bw: float = BODY_W) -> None:
     lst = stats[:4]
     n = len(lst)
     gap = 20
-    w = min((BODY_W - gap * (n - 1)) / n, 520)        # bitta-ikkita raqam butun kenglikka cho'zilmaydi
-    x0 = PAD_X + (BODY_W - (w * n + gap * (n - 1))) / 2
+    w = min((bw - gap * (n - 1)) / n, 520)        # bitta-ikkita raqam butun kenglikka cho'zilmaydi
+    x0 = bx + (bw - (w * n + gap * (n - 1))) / 2
     inner = w - 56
     longest = max(len(s["val"]) for s in lst)
-    size = min(96 if n == 1 else 84 if n == 2 else 68 if n == 3 else 56, int(inner / (0.6 * max(1, longest))))
+    size = min(96 if n == 1 else 84 if n == 2 else 68 if n == 3 else 56, int(inner / (0.7 * max(1, longest))))
     ls = fit([s["lbl"] for s in lst], inner, 120, 22 if n <= 3 else 19, 14)
     lbl_h = max(text_h(s["lbl"], inner, ls) for s in lst)
     h = 40 + size * 1.25 + 18 + lbl_h + 40
@@ -1089,13 +1090,13 @@ def fit(texts, w: float, h: float, size: float, min_size: float, *, em: float = 
     return s
 
 
-def two_column(c: Canvas, cards: List[dict]) -> None:
+def two_column(c: Canvas, cards: List[dict], bx: float = PAD_X, bw: float = BODY_W) -> None:
     left = [cd for cd in cards if cd.get("column") != "right"][:3]
     right = [cd for cd in cards if cd.get("column") == "right"][:3]
     if not right:
         half = (len(left) + 1) // 2
         left, right = left[:half], left[half:]
-    w = (BODY_W - 80) / 2
+    w = (bw - 80) / 2
     inner = w - 64
     items = left + right
     per = max(len(left), len(right), 1)
@@ -1115,7 +1116,7 @@ def two_column(c: Canvas, cards: List[dict]) -> None:
     card_h = min(BODY_H, max(col_h) + 64)
     top = BODY_Y + (BODY_H - card_h) / 2
     for k, (lst, tone) in enumerate(((left, c.t.accent), (right, c.t.muted))):
-        x = PAD_X + k * (w + 80)
+        x = bx + k * (w + 80)
         c.card(x, top, w, card_h)
         c.bar(x, top, w, 3, tone)
         y = top + 32
@@ -1127,17 +1128,17 @@ def two_column(c: Canvas, cards: List[dict]) -> None:
                 bh = text_h(cd["body"], inner, bs)
                 c.text(x + 32, y + head + 8, inner, bh + 8, cd["body"], bs, c.t.muted, spacing=1.15)
             y += item_h(cd) + 28
-    pill = c.rect(W / 2 - 26, top + card_h / 2 - 18, 52, 36, c.t.bg, c.t.border, shape=MSO_SHAPE.ROUNDED_RECTANGLE)
+    pill = c.rect(bx + bw / 2 - 26, top + card_h / 2 - 18, 52, 36, c.t.bg, c.t.border, shape=MSO_SHAPE.ROUNDED_RECTANGLE)
     pill.adjustments[0] = 0.5
-    c.text(W / 2 - 26, top + card_h / 2 - 18, 52, 36, "vs", 15, c.t.muted, font=MONO, bold=True,
+    c.text(bx + bw / 2 - 26, top + card_h / 2 - 18, 52, 36, "vs", 15, c.t.muted, font=MONO, bold=True,
            align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
 
 
-def matrix(c: Canvas, quads: List[dict]) -> None:
+def matrix(c: Canvas, quads: List[dict], bx: float = PAD_X, bw: float = BODY_W) -> None:
     gap = 16
-    w, h = (BODY_W - gap) / 2, (BODY_H - gap) / 2
+    w, h = (bw - gap) / 2, (BODY_H - gap) / 2
     for i, q in enumerate(quads[:4]):
-        x, y = PAD_X + (i % 2) * (w + gap), BODY_Y + (i // 2) * (h + gap)
+        x, y = bx + (i % 2) * (w + gap), BODY_Y + (i // 2) * (h + gap)
         tone = c.t.accent if i % 2 == 0 else c.t.muted
         c.card(x, y, w, h)
         c.bar(x, y, 3, h, tone)
@@ -1157,25 +1158,25 @@ def matrix(c: Canvas, quads: List[dict]) -> None:
             run.font.color.rgb = rgb(c.t.muted)
 
 
-def pyramid(c: Canvas, thesis: str, cards: List[dict]) -> None:
+def pyramid(c: Canvas, thesis: str, cards: List[dict], bx: float = PAD_X, bw: float = BODY_W) -> None:
     pillars = cards[:4]
     n = len(pillars)
-    th_w, th_h = 900, 84
+    th_w, th_h = min(900, bw), 84
     top = BODY_Y + 20
-    box = c.rect((W - th_w) / 2, top, th_w, th_h, c.t.accent_soft, c.t.accent)
+    box = c.rect(bx + (bw - th_w) / 2, top, th_w, th_h, c.t.accent_soft, c.t.accent)
     box.line.width = Pt(1.25)
-    c.text((W - th_w) / 2 + 30, top, th_w - 60, th_h, thesis, 26, c.t.fg, font=DISPLAY, bold=True,
+    c.text(bx + (bw - th_w) / 2 + 30, top, th_w - 60, th_h, thesis, 26, c.t.fg, font=DISPLAY, bold=True,
            align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
     gap = 20
-    w = (BODY_W - gap * (n - 1)) / n
+    w = (bw - gap * (n - 1)) / n
     mid = top + th_h + 26
     p_top = top + th_h + 52
-    centres = [PAD_X + i * (w + gap) + w / 2 for i in range(n)]
-    c.line(W / 2, top + th_h, W / 2, mid, c.t.accent)
+    centres = [bx + i * (w + gap) + w / 2 for i in range(n)]
+    c.line(bx + bw / 2, top + th_h, bx + bw / 2, mid, c.t.accent)
     if n > 1:
         c.line(centres[0], mid, centres[-1], mid, c.t.accent)
     for i, cd in enumerate(pillars):
-        x = PAD_X + i * (w + gap)
+        x = bx + i * (w + gap)
         c.line(centres[i], mid, centres[i], p_top, c.t.accent)
         c.card(x, p_top, w, BODY_Y + BODY_H - p_top)
         c.bar(x, p_top, w, 3, c.t.accent)
@@ -1434,36 +1435,81 @@ def closing_slide(c: Canvas, p: dict, last: bool = True) -> None:
         y += hh + gap
 
 
+SIDE_FRAC = 0.34          # o'ng ustundagi rasm kengligi (tana kengligining ulushi)
+SIDE_GAP = 36
+
+
+DENSE_CHARS = 700          # bundan ko'p matnli slayd to'liq kenglikda (rasm ustuni matnni siqib toshirardi)
+
+
+def _dense(p: dict) -> bool:
+    n = sum(len(cd.get("title", "")) + len(cd.get("body", "")) for cd in p["cards"]) + sum(len(t) for t in p["texts"])
+    n += sum(len(q.get("title", "")) + sum(len(x) for x in q.get("items", [])) for q in p["quadrants"])
+    if p["table"]:
+        n += sum(len(str(x)) for row in p["table"]["rows"] for x in row)
+    n += sum(len(e.get("title", "")) + len(e.get("desc", "")) for e in p["events"] + p["steps"])
+    return n > DENSE_CHARS
+
+
+def _side_image(c: Canvas, p: dict) -> Optional[dict]:
+    """Slaydning yuklab olingan birinchi inline rasmi (hero/fon emas). Juda zich slaydda — yo'q."""
+    if _dense(p):
+        return None
+    return next((i for i in p["images"] if not i["hero"] and not i.get("background") and c.images.get(i["url"])), None)
+
+
+def side_picture(c: Canvas, img: dict, x: float, w: float) -> bool:
+    """O'ng ustun: rasm (cover-crop) va ostida manba/litsenziya. Motiv vizualida imzo yo'q."""
+    cap = ""
+    if img.get("attribution"):
+        cap = img["attribution"] + (f", {img['license']}" if img.get("license") else "")
+    ph = BODY_H - (22 if cap else 0)
+    if not c.picture(img["url"], x, BODY_Y, w, ph, cover=True):
+        return False
+    if cap:
+        c.text(x, BODY_Y + ph + 4, w, 18, cap[:110], 10, c.t.muted, italic=True)
+    return True
+
+
 def content_body(c: Canvas, layout: str, p: dict) -> None:
-    """Sarlavha ostidagi tana — klassik layoutlar (Oddiy dizaynlar va kitda o'z varianti yo'q turlar)."""
+    """Sarlavha ostidagi tana — klassik layoutlar (Oddiy dizaynlar va kitda o'z varianti yo'q turlar).
+
+    Slaydda rasm bo'lsa (image_showcase'dan tashqari) u o'ng ustunga qo'yiladi va kontent qolgan
+    kenglikka joylanadi — har kontent slaydida rasm ko'rinadi (mijoz talabi, 2026-12-13)."""
+    bx, bw = PAD_X, BODY_W
+    img = _side_image(c, p) if layout != "image_showcase" else None
+    if img:
+        iw = round(BODY_W * SIDE_FRAC)
+        if side_picture(c, img, PAD_X + BODY_W - iw, iw):
+            bw = BODY_W - iw - SIDE_GAP
     if layout == "chart_focus" and p["charts"]:
-        side = bool(p["cards"] or p["texts"])
-        cw = round(BODY_W * 0.64) if side else BODY_W
-        chart_block(c, p["charts"][0], PAD_X, BODY_Y, cw, BODY_H)
+        side = bool(p["cards"] or p["texts"]) and not img
+        cw = round(bw * 0.64) if side else bw
+        chart_block(c, p["charts"][0], bx, BODY_Y, cw, BODY_H)
         if side:
-            side_notes(c, p, PAD_X + cw + 48, BODY_Y, BODY_W - cw - 48, BODY_H, 2)
+            side_notes(c, p, bx + cw + 48, BODY_Y, bw - cw - 48, BODY_H, 2)
     elif layout == "timeline" and len(p["events"]) >= 2:
-        timeline(c, p["events"])
+        timeline(c, p["events"], bx, bw)
     elif layout == "comparison_table" and p["table"]:
-        table(c, p["table"])
+        table(c, p["table"], bx, bw)
     elif layout == "flowchart" and len(p["steps"]) >= 2:
-        flow(c, p["steps"])
+        flow(c, p["steps"], bx, bw)
     elif layout == "stat_grid" and p["stats"]:
-        stat_grid(c, p["stats"])
+        stat_grid(c, p["stats"], bx, bw)
     elif layout == "two_column" and p["cards"]:
-        two_column(c, p["cards"])
+        two_column(c, p["cards"], bx, bw)
     elif layout == "image_showcase":
         image_with_notes(c, p)
     elif layout == "matrix" and len(p["quadrants"]) >= 3:
-        matrix(c, p["quadrants"])
+        matrix(c, p["quadrants"], bx, bw)
     elif layout == "pyramid" and p["cards"]:
-        pyramid(c, p["subtitle"], p["cards"])
+        pyramid(c, p["subtitle"], p["cards"], bx, bw)
     elif p["cards"]:
-        cards_grid(c, p["cards"])
+        cards_grid(c, p["cards"], bx, BODY_Y, bw, BODY_H)
     elif p["stats"]:
-        stat_grid(c, p["stats"])
+        stat_grid(c, p["stats"], bx, bw)
     else:
-        bullets(c, p["texts"])
+        bullets(c, p["texts"], bx, BODY_Y, bw, BODY_H)
 
 
 def _kit_slide(c: Canvas, layout: str, p: dict, idx: int, total: int, deck_title: str) -> bool:
@@ -1493,14 +1539,65 @@ def _prefetch(slides: List[dict]) -> Dict[str, bytes]:
     if not urls:
         return {}
     with ThreadPoolExecutor(max_workers=6) as pool:
-        blobs = list(pool.map(fetch_image, urls))
+        blobs = list(pool.map(lambda u: _compact(fetch_image(u)), urls))
     return {u: b for u, b in zip(urls, blobs) if b}
+
+
+MAX_IMG_SIDE = 1600
+MAX_IMG_BYTES = 450_000
+
+
+def _compact(data: Optional[bytes]) -> Optional[bytes]:
+    """Har kontent slaydida rasm bor — fayl Telegram'ning 50 MB chegarasidan oshmasin va tez ochilsin:
+    katta rasm 1600px gacha kichraytiriladi, shaffofligi yo'q rasm JPEG (q84) ga o'tkaziladi."""
+    if not data or len(data) <= MAX_IMG_BYTES:
+        return data
+    try:
+        from PIL import Image
+        img = Image.open(io.BytesIO(data))
+        img.load()
+        img.thumbnail((MAX_IMG_SIDE, MAX_IMG_SIDE))
+        buf = io.BytesIO()
+        if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
+            img.save(buf, "PNG", optimize=True)
+        else:
+            img.convert("RGB").save(buf, "JPEG", quality=84, optimize=True)
+        out = buf.getvalue()
+        return out if len(out) < len(data) else data
+    except Exception:  # noqa: BLE001 — o'qib bo'lmaydigan rasm o'zgarishsiz (picture() uni o'zi tashlaydi)
+        return data
 
 
 def _plate_for(layout: str, plates: Dict[str, str]) -> Optional[str]:
     """The template plate a slide sits on: the cover's, the closing slide's or the content one."""
     role = "cover" if layout in ("title", "hero_image") else "closing" if layout == "closing" else "content"
     return plates.get(role) or plates.get("content") or plates.get("cover")
+
+
+def _closing_author(c: "Canvas", name: str, language: str) -> None:
+    """Oxirgi slaydda ham muallif: yuqori o'ng burchakda, kichik va xira (kit elementlari bilan to'qnashmaydi)."""
+    from . import author as _au
+    label = _au.LABEL.get(language, _au.LABEL["uz"])
+    c.text(W - PAD_X - 560, 22, 560, 26, f"{label}: {_au.clean(name)}", 14, c.t.muted, bold=True, align=PP_ALIGN.RIGHT)
+
+
+def _wants_visual(raw: dict, layout: str, last: bool) -> bool:
+    """Kontent slaydmi (rasm yoki motiv bo'lishi shart): muqova, oxirgi xulosa va adabiyotlar emas."""
+    if raw.get("references") or layout in ("title", "hero_image"):
+        return False
+    return not (layout == "closing" and last)
+
+
+def _add_motif(p: dict, images: Dict[str, bytes], bundle_id: Optional[str], idx: int) -> None:
+    try:
+        from . import designs
+        key = f"motif:{bundle_id or ''}:{idx % 4}"
+        if key not in images:
+            images[key] = designs.motif_png(bundle_id or "", variant=idx)
+        p["images"] = [i for i in p["images"] if i["hero"] or i.get("background")] + [
+            {"url": key, "caption": "", "hero": False, "background": False, "attribution": "", "license": ""}]
+    except Exception as exc:  # noqa: BLE001 — motiv bezak; xato slaydni buzmasin
+        log.info("pptx motif skipped: %s", exc)
 
 
 def build(deck: dict, palette: Dict[str, str], language: str = "uz", display_font: str = "Arial",
@@ -1540,6 +1637,12 @@ def build(deck: dict, palette: Dict[str, str], language: str = "uz", display_fon
                 log.info("pptx picture slide %d skipped: %s", idx + 1, exc)
         p = parse(raw)
         layout = layout_of(str(raw.get("layout") or ""), p, idx, total)
+        last = idx == total - 1
+        if _wants_visual(raw, layout, last) and not threed and not (_dense(p) and layout != "image_showcase"):
+            if not any(images.get(i["url"]) for i in p["images"] if not i["hero"] and not i.get("background")):
+                _add_motif(p, images, bundle_id, idx)       # rasm topilmadi — dizayn motivi, bo'sh slayd emas
+            if layout == "closing":                          # o'rtadagi bo'lim slaydi rasm bilan ko'rsatiladi
+                layout = "image_showcase"
         # Muqova (title): karusel preview'i bilan AYNAN bir renderer — to'liq-bleed
         # jasur editorial cover (designs.cover_png). Mijoz tanlagan dizayn = fayl muqovasi.
         if layout == "title" and bundle_id:
@@ -1594,6 +1697,8 @@ def build(deck: dict, palette: Dict[str, str], language: str = "uz", display_fon
                 pass
             _frame(slide, theme)
         c = Canvas(slide, theme, images, labels)
+        if last and deck.get("author") and layout == "closing":
+            _closing_author(c, str(deck["author"]), language)
         if theme.kit and _kit_slide(c, layout, p, idx, total, deck_title):
             if raw.get("notes"):
                 slide.notes_slide.notes_text_frame.text = str(raw["notes"])[:8000]

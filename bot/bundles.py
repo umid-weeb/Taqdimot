@@ -134,7 +134,8 @@ def palette(bundle_id: str) -> Optional[Dict[str, str]]:
     b = get(bundle_id)
     if not b:
         return None
-    return {key: value.lstrip("#").upper() for key, value in b["palette"].items()}
+    from . import ground  # oq fon yo'q: och palitra aksent tusidagi rangli fonga o'tadi
+    return ground.colorize({key: value.lstrip("#").upper() for key, value in b["palette"].items()})
 
 
 def pptx_display_font(bundle_id: Optional[str]) -> str:
