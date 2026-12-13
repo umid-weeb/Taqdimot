@@ -11,6 +11,7 @@ Faqat kaliti bor provayderlar faol bo'ladi.
 """
 from __future__ import annotations
 
+import contextvars
 import json
 import logging
 import os
@@ -21,6 +22,9 @@ from dataclasses import dataclass, replace
 import httpx
 
 from . import config
+
+# Foydalanuvchi yuborgan .docx matni (bot/source.py). O'rnatilgan bo'lsa har so'rovga qo'shiladi.
+SOURCE: contextvars.ContextVar[str] = contextvars.ContextVar("buyurtma_source", default="")
 
 log = logging.getLogger("buyurtma.ai")
 
@@ -328,6 +332,10 @@ async def complete(system: str, user: str, *, json_mode: bool = False,
 
     Barcha provayderlar ishlamasa AIError.
     """
+    src = SOURCE.get()
+    if src:
+        from .source import block
+        user = user + block(src)
     provs = available()
     if not provs:
         if not has_any_key():

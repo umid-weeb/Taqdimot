@@ -19,14 +19,15 @@ import re
 from . import ai, bundles, gfx, refs
 
 
-def _sys(language: str) -> str:
+def _sys(language: str, count: int | None = None) -> str:
+    facts = f"aniq {count} ta" if count else "4-6 ta"
     return (
         "Sen infografika uchun ma'lumot tayyorlaysan. Faqat JSON qaytar: "
         '{"title":"...","subtitle":"...","stats":[{"value":"72%","label":"...","src":1}],'
         '"facts":[{"heading":"...","text":"..."}]}. Qoidalar: title qisqa (3-5 so\'z); '
         "subtitle bitta jumla; stats — 0-4 ta, FAQAT quyidagi manba matnlarida aynan yozilgan raqamlar, "
         "src — o'sha manba raqami; manbada raqam bo'lmasa stats bo'sh massiv; hech qachon raqam to'qima. "
-        "value qisqa raqam/foiz, label 2-4 so'z; facts — 4-6 ta, heading 2-4 so'z, text bitta aniq jumla "
+        f"value qisqa raqam/foiz, label 2-4 so'z; facts — {facts}, heading 2-4 so'z, text bitta aniq jumla "
         "(manbalarga tayan). "
         f"MUHIM: barcha matn (title, subtitle, label, heading, text) {language} tilida bo'lsin."
     )
@@ -54,11 +55,11 @@ def _grounded(stat: dict, sources: list) -> bool:
     return num in found
 
 
-async def _data(topic: str, language: str) -> dict:
+async def _data(topic: str, language: str, count: int | None = None) -> dict:
     sources = await refs.search([], topic, _LANG.get(language, "uz"), 4, 2008)
     block = "\n".join(f"[{i}] {s.title}: {s.abstract}" for i, s in enumerate(sources, 1) if s.abstract)
     user = f"Mavzu: {topic}\n\nManba matnlari:\n{block or '(topilmadi — stats bo‘sh bo‘lsin)'}"
-    d = await ai.complete(_sys(language), user, json_mode=True, temperature=0.4, max_tokens=1600)
+    d = await ai.complete(_sys(language, count), user, json_mode=True, temperature=0.4, max_tokens=1600)
     if not isinstance(d, dict):
         raise ai.AIError("Infografika ma'lumoti noto'g'ri formatda.")
     d.setdefault("title", topic)
@@ -67,7 +68,7 @@ async def _data(topic: str, language: str) -> dict:
     d["stats"] = [s for s in stats if _grounded(s, sources)][:4]
     used = sorted({int(s["src"]) for s in d["stats"]})
     d["sources"] = [sources[i - 1] for i in used] or [s for s in sources if s.kind == "web"][:1]
-    d["facts"] = [f for f in (d.get("facts") or []) if isinstance(f, dict) and f.get("text")][:6]
+    d["facts"] = [f for f in (d.get("facts") or []) if isinstance(f, dict) and f.get("text")][:(count or 6)]
     if not d["facts"]:
         raise ai.AIError("Bu mavzuga infografika tuzilmadi, aniqroq yozib ko'ring.")
     return d
@@ -183,10 +184,10 @@ def _source_line(sources: list) -> str:
     return "Manba: " + "; ".join(parts)
 
 
-async def generate(topic: str, language: str = "o'zbek") -> tuple[bytes, str]:
+async def generate(topic: str, language: str = "o'zbek", count: int | None = None) -> tuple[bytes, str]:
     """(png, caption_html) qaytaradi."""
     import html
-    d = await _data(topic, language)
+    d = await _data(topic, language, count)
     title = html.escape(str(d.get("title", topic)), quote=False)
     caption = f"📊 <b>{title}</b>\nMavzu: {html.escape(topic, quote=False)}"
     for s in d.get("sources") or []:

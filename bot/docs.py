@@ -497,7 +497,7 @@ async def _thesis(spec: Spec, topic: str, lang: str, language: str) -> dict:
     sys = ("Sen ilmiy konferensiya uchun TEZIS yozasan. Faqat JSON: "
            '{"title":"...","annotation":"2–3 jumla","keywords":["..."],"kirish":"...","maqsad":"...",'
            '"usullar":"...","natijalar":"...","xulosa":"..."}. '
-           f"Jami matn 650–850 so'z (1–3 bet), qismlar qisqa va zich. Kalit so'zlar 4–6 ta. {_STYLE} "
+           f"Jami matn {int(spec.words * 0.8)}–{spec.words + 50} so'z (1–3 bet), qismlar qisqa va zich. Kalit so'zlar 4–6 ta. {_STYLE} "
            f"{_CITE_RULE} Ko'pi bilan 5 ta manbaga havola qil. Matn {language} tilida.")
     d = await _ask(sys, f"Mavzu: {topic}\n\n{_sources_block(sources)}", max_tokens=3500)
     texts = [_str(d.get(k), 5000) for k in _TEZ_KEYS]
@@ -535,7 +535,7 @@ def _build_thesis(d: dict, lang: str, info: dict) -> tuple[bytes, int]:
 
 
 # ================================================================== esse
-async def _essay(topic: str, lang: str, language: str) -> dict:
+async def _essay(topic: str, lang: str, language: str, words: int | None = None) -> dict:
     ielts = lang == "en" or "ielts" in topic.lower()
     if ielts:
         sys = ("You write an IELTS Academic Writing Task 2 essay. Return JSON only: "
@@ -546,13 +546,14 @@ async def _essay(topic: str, lang: str, language: str) -> dict:
         lo = 250
     else:
         sys = ("Sen esse yozasan (BMBA milliy sertifikat mezoni bo'yicha). Faqat JSON: "
-               '{"title":"...","paragraphs":["...", ...]}. 330–450 so\'z, 5 xatboshi: kirish (muammo va tezis); '
+               '{"title":"...","paragraphs":["...", ...]}. ' + _essay_len(words) + ', 5 xatboshi: kirish (muammo va tezis); '
                "birinchi qarash va uning dalillari; ikkinchi, qarama-qarshi qarash va uning dalillari; muallifning "
                "shaxsiy, asoslangan fikri; xulosa. Uslub to'liq publitsistik (badiiy yoki so'zlashuv emas), "
                "fikr takrorlanmasin. Sarlavhalar, ro'yxat va markdown yo'q. "
                f"Matn {language} tilida.")
-        lo = 150
-    d = await _ask(sys, f"Mavzu: {topic}", max_tokens=2500, temperature=0.75)
+        lo = max(150, int((words or 400) * 0.7))
+    tok = max(2500, int((words or 400) * 4))
+    d = await _ask(sys, f"Mavzu: {topic}", max_tokens=tok, temperature=0.75)
     paras = [_str(p, 3000) for p in (d.get("paragraphs") or []) if str(p).strip()]
     if sum(len(p.split()) for p in paras) < lo:
         d = await _ask(sys, f"Mavzu: {topic}\nMUHIM: matn juda qisqa bo'ldi, to'liq hajmda yoz.", max_tokens=2500)
@@ -560,6 +561,39 @@ async def _essay(topic: str, lang: str, language: str) -> dict:
     if not paras:
         raise ai.AIError("Esse matni tuzilmadi, mavzuni aniqroq yozib ko'ring.")
     return {"title": _str(d.get("title") or topic, 200).rstrip("."), "paragraphs": paras, "ielts": ielts}
+
+
+def _essay_len(words: int | None) -> str:
+    if not words:
+        return "330–450 so'z"
+    return f"{max(150, words - 50)}–{words + 50} so'z"
+
+
+# Hujjatning standart hajmi (bet) — Spec.words shu hajmga mos o'lchangan. Foydalanuvchi boshqa bet
+# so'rasa, bo'lim hajmi (va kerak bo'lsa bo'limlar soni) mutanosib o'zgaradi.
+BASE_PAGES = {"doc:referat": 12, "doc:mustaqil_ish": 10, "doc:kurs_ishi": 30, "doc:diplom": 60,
+              "doc:maqola": 8, "doc:tezis": 2}
+
+
+def scaled(key: str, pages: int | None) -> Spec:
+    """Foydalanuvchi so'ragan bet soniga moslangan Spec (asl SPECS o'zgarmaydi)."""
+    from dataclasses import replace
+    spec = SPECS[key]
+    base = BASE_PAGES.get(key)
+    if not pages or not base or pages == base:
+        return spec
+    f = pages / base
+    if spec.kind == "tezis":
+        return replace(spec, words=max(300, min(1300, int(400 * pages))))
+    parts = spec.parts
+    if spec.kind == "flat":
+        if f >= 1.4:
+            parts += 1
+        elif f <= 0.75:
+            parts = max(2, parts - 1)
+        f = f * spec.parts / parts
+    words = max(250, min(1800, int(round(spec.words * f))))
+    return replace(spec, parts=parts, words=words)
 
 
 def _build_essay(d: dict) -> tuple[bytes, int]:
@@ -577,16 +611,16 @@ def _fname(prefix: str, topic: str, ext: str = "docx") -> str:
 
 
 async def generate(key: str, topic: str, lang: str = "uz", info: dict | None = None,
-                   progress: Progress = None) -> list[tuple[bytes, str, str]]:
+                   progress: Progress = None, size: int | None = None) -> list[tuple[bytes, str, str]]:
     """[(fayl, nom, caption_html), ...] — birinchisi asosiy .docx; maqolada qo'shimcha .tex.
     `info` — titul/muallif maydonlari (otm, fakultet, kafedra, yonalish, fan, guruh, fio, rahbar, shahar)."""
-    spec = SPECS[key]
+    spec = scaled(key, size) if key in BASE_PAGES else SPECS[key]
     info = info or {}
     language = config.LANG_NAME.get(lang, "o'zbek")
     out: list[tuple[bytes, str, str]] = []
     n_refs = 0
     if spec.kind == "essay":
-        d = await _essay(topic, lang, language)
+        d = await _essay(topic, lang, language, size)
         data, pages = await asyncio.to_thread(_build_essay, d)
         extra = f"{sum(len(p.split()) for p in d['paragraphs'])} so'z" + (" · IELTS Task 2" if d["ielts"] else "")
     elif spec.kind == "tezis":

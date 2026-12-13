@@ -1,0 +1,87 @@
+"""Admin xabarnomalari — yagona joy.
+
+`fire(tg, event, text)` — fon vazifa: foydalanuvchi oqimini HECH QACHON kutdirmaydi va buzmaydi.
+Har hodisa admin panelda alohida yoqiladi/o'chiriladi (`ev:<hodisa>`). `ev:log_chat` berilgan bo'lsa
+hamma xabar o'sha chat/kanalga ketadi (adminlarning shaxsiy chati to'lib ketmasin); aks holda .env va
+paneldagi barcha adminlarga.
+"""
+from __future__ import annotations
+
+import asyncio
+import html
+import logging
+
+from . import config, db as dbm, settings
+
+log = logging.getLogger("buyurtma.events")
+
+_TASKS: set[asyncio.Task] = set()
+
+
+def esc(s) -> str:
+    return html.escape(str(s if s is not None else ""), quote=False)
+
+
+def who(frm: dict | None, fallback_id: str = "") -> str:
+    """Foydalanuvchi: «Ism (@username) · id» ko'rinishida, HTML xavfsiz."""
+    frm = frm or {}
+    name = " ".join(x for x in (frm.get("first_name"), frm.get("last_name")) if x).strip() or "—"
+    uname = f" (@{frm['username']})" if frm.get("username") else ""
+    uid = frm.get("id") or fallback_id
+    return f"{esc(name)}{esc(uname)} · <code>{esc(uid)}</code>"
+
+
+async def who_by_id(chat_id: str) -> str:
+    try:
+        async with dbm.Session() as db:
+            u = (await db.scalars(dbm.select(dbm.User).where(dbm.User.chat_id == str(chat_id)))).first()
+    except Exception:  # noqa: BLE001
+        u = None
+    if u is None:
+        return f"<code>{esc(chat_id)}</code>"
+    uname = f" (@{u.username})" if u.username else ""
+    return f"{esc(u.name or '—')}{esc(uname)} · <code>{esc(chat_id)}</code>"
+
+
+async def targets(db) -> list[str]:
+    log_chat = str(await settings.get(db, "ev:log_chat") or "").strip()
+    if log_chat:
+        return [log_chat]
+    return sorted(set(config.ADMIN_CHAT_IDS) | set(await dbm.get_admins(db)))
+
+
+async def send(tg, event: str, text: str) -> int:
+    """Hodisani darhol yuboradi (await qilinadi). Qaytaradi: nechta chatga yetdi."""
+    try:
+        async with dbm.Session() as db:
+            key = f"ev:{event}"
+            if key in settings.BY_KEY and not await settings.get(db, key):
+                return 0
+            chats = await targets(db)
+    except Exception:  # noqa: BLE001 — DB band bo'lsa ham .env adminlari xabar oladi
+        log.exception("xabarnoma sozlamasi o'qilmadi")
+        chats = sorted(config.ADMIN_CHAT_IDS)
+    n = 0
+    for cid in chats:
+        try:
+            r = await tg.send_message(cid, text)
+            n += 1 if (r or {}).get("ok") else 0
+        except Exception:  # noqa: BLE001
+            log.warning("xabarnoma yuborilmadi: %s", cid)
+    return n
+
+
+def fire(tg, event: str, text: str) -> None:
+    """Fon vazifa sifatida yuboradi (kutmaydi)."""
+    try:
+        t = asyncio.get_running_loop().create_task(send(tg, event, text))
+    except RuntimeError:
+        return
+    _TASKS.add(t)
+    t.add_done_callback(_TASKS.discard)
+
+
+async def drain() -> None:
+    """Testlar va to'xtash uchun: boshlangan xabarnomalar tugashini kutadi."""
+    while _TASKS:
+        await asyncio.gather(*list(_TASKS), return_exceptions=True)

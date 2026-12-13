@@ -16,13 +16,14 @@ from dataclasses import dataclass, field
 from . import ai, gfx
 
 
-def _sys(language: str) -> str:
+def _sys(language: str, count: int | None = None) -> str:
+    want = f"{count + 4}-{count + 6}" if count else "12-14"
     return (
         "Sen krossvord uchun so'z-ta'rif juftliklarini tuzasan. Faqat JSON massiv qaytar: "
         '[{"word":"...","clue":"..."}]. Qoidalar: word — BITTA so\'z, 3-10 ta harf, '
         "probel va tiresiz, qisqartma emas; o' va g' harflari to'g'ri yozilsin (O'QITUVCHI); "
         "clue — o'sha so'zning qisqa ta'rifi yoki savoli, javob bilan bir xil son va zamonda; "
-        "javob so'zi yoki uning o'zagi clue ichida bo'lmasin. 12-14 ta juftlik ber, "
+        f"javob so'zi yoki uning o'zagi clue ichida bo'lmasin. {want} ta juftlik ber, "
         "so'zlar bir-biri bilan umumiy harflarga ega bo'lsin. "
         f"MUHIM: word va clue — barchasi {language} tilida bo'lsin."
     )
@@ -74,12 +75,16 @@ def _stem_in_clue(word: Word, clue: str) -> bool:
     return bool(flat) and (flat in c or (len(flat) >= 6 and flat[:5] in c))
 
 
-async def _ai_words(topic: str, language: str) -> list[tuple[Word, str]]:
+async def _ai_words(topic: str, language: str, count: int | None = None) -> list[tuple[Word, str]]:
     try:
-        data = await ai.complete(_sys(language), f"Mavzu: {topic}", json_mode=True, temperature=0.8, max_tokens=2000)
+        data = await ai.complete(_sys(language, count), f"Mavzu: {topic}", json_mode=True, temperature=0.8,
+                                 max_tokens=2600)
+    except ai.ProviderError:
+        raise
     except ai.AIError:
         # bir martalik buzuq JSON — sovuqroq haroratda yana bir bor (provayder sovutilgan bo'lsa darhol tushadi)
-        data = await ai.complete(_sys(language), f"Mavzu: {topic}", json_mode=True, temperature=0.5, max_tokens=2000)
+        data = await ai.complete(_sys(language, count), f"Mavzu: {topic}", json_mode=True, temperature=0.5,
+                                 max_tokens=2600)
     out: list[tuple[str, str]] = []
     seen: set[str] = set()
     if isinstance(data, dict):
@@ -236,12 +241,21 @@ def _clues_text(pz: Puzzle) -> str:
     return "\n".join(lines)
 
 
-async def generate(topic: str, language: str = "o'zbek") -> tuple[bytes, bytes, str]:
+def build_n(words: list[tuple[Word, str]], count: int | None) -> Puzzle:
+    """Krossvord; `count` berilsa joylangan so'zlar soni undan oshmaydi (ortiqchasi tashlanadi)."""
+    pz = _build(words)
+    if count and len(pz.placed) > count:
+        keep = {p.word for p in pz.placed[:count]}
+        pz = _build([w for w in words if w[0] in keep])
+    return pz
+
+
+async def generate(topic: str, language: str = "o'zbek", count: int | None = None) -> tuple[bytes, bytes, str]:
     """(puzzle_png, answers_png, clues_html) qaytaradi. Kamida 4 so'z joylanmasa AIError."""
-    words = await _ai_words(topic, language)
+    words = await _ai_words(topic, language, count)
     if len(words) < 4:
         raise ai.AIError("Bu mavzuga yetarli so'z topilmadi, boshqacha yozib ko'ring.")
-    pz = await asyncio.to_thread(_build, words)          # CPU: event loop'ni to'xtatmasin
+    pz = await asyncio.to_thread(build_n, words, count)   # CPU: event loop'ni to'xtatmasin
     if len(pz.placed) < 4:
         raise ai.AIError("Krossvord tuzilmadi, mavzuni aniqroq yozib ko'ring.")
     return await asyncio.to_thread(

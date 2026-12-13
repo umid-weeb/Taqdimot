@@ -84,6 +84,37 @@ class Broadcast(Base):
     finished_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class Chat(Base):
+    """Bot a'zo bo'lgan guruh/kanal — guruhlarga reklama va statistika uchun.
+
+    Telegram «botning guruhlari ro'yxati»ni bermaydi: guruh bot qo'shilganda (my_chat_member)
+    yoki u yerda keyingi faollikda yoziladi; chiqarilganda/403 bo'lganda is_active=False."""
+    __tablename__ = "chats"
+
+    chat_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    type: Mapped[str] = mapped_column(String(16), default="group")
+    title: Mapped[str] = mapped_column(String(256), default="")
+    username: Mapped[str] = mapped_column(String(128), default="")
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    added_by: Mapped[str] = mapped_column(String(32), default="")
+    quizzes: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class Ledger(Base):
+    """Balans harakatlari jurnali (audit + statistika): charge | refund | topup | referral."""
+    __tablename__ = "ledger"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    chat_id: Mapped[str] = mapped_column(String(32), index=True)
+    kind: Mapped[str] = mapped_column(String(16), index=True)
+    amount: Mapped[int] = mapped_column(Integer, default=0)        # + kirim, − chiqim (foydalanuvchi nuqtai nazaridan)
+    service: Mapped[str] = mapped_column(String(64), default="")
+    note: Mapped[str] = mapped_column(String(256), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+
+
 _IS_SQLITE = config.DATABASE_URL.startswith("sqlite")
 # SQLite: parallel update'lar bir vaqtda yozganda «database is locked» bo'lmasin —
 # WAL (o'quvchilar yozuvchini kutmaydi) + 30 s kutish. Postgres'ga ta'sir qilmaydi.
@@ -216,3 +247,72 @@ async def remove_admin(db: AsyncSession, chat_id: str) -> None:
     import json
     cur = [x for x in await get_admins(db) if x != str(chat_id)]
     await set_setting(db, "admins", json.dumps(cur))
+
+
+def ledger(db: AsyncSession, chat_id: str, kind: str, amount: int, service: str = "", note: str = "") -> None:
+    """Jurnalga yozuv qo'shadi (commit chaqiruvchida — balans o'zgarishi bilan bitta tranzaksiyada)."""
+    db.add(Ledger(chat_id=str(chat_id), kind=kind, amount=int(amount), service=service[:64], note=note[:256]))
+
+
+_SEEN_CHATS: dict[str, float] = {}
+_SEEN_TTL = 6 * 3600.0
+
+
+def chat_recently_seen(chat_id: str) -> bool:
+    """Guruhdagi har xabarda DB'ga yozmaslik uchun: 6 soatda bir marta yangilanadi."""
+    import time as _t
+    ts = _SEEN_CHATS.get(str(chat_id))
+    return ts is not None and _t.monotonic() - ts < _SEEN_TTL
+
+
+async def upsert_chat(db: AsyncSession, chat: dict, *, active: bool = True, added_by: str = "") -> tuple["Chat", bool]:
+    """Guruhni yozadi/yangilaydi. Qaytaradi: (chat, yangi_yoki_qayta_faollashdimi)."""
+    import time as _t
+    cid = str(chat.get("id"))
+    row = await db.get(Chat, cid)
+    changed = False
+    if row is None:
+        row = Chat(chat_id=cid, type=str(chat.get("type") or "group")[:16], title=(chat.get("title") or "")[:256],
+                   username=(chat.get("username") or "")[:128], is_active=active, added_by=str(added_by or ""))
+        db.add(row)
+        changed = active
+    else:
+        changed = active and not row.is_active
+        row.is_active = active
+        row.title = (chat.get("title") or row.title or "")[:256]
+        row.username = (chat.get("username") or row.username or "")[:128]
+        row.type = str(chat.get("type") or row.type)[:16]
+        row.updated_at = _now()
+        if added_by and active and changed:
+            row.added_by = str(added_by)
+    await db.flush()
+    _SEEN_CHATS[cid] = _t.monotonic()
+    return row, changed
+
+
+async def deactivate_chat(db: AsyncSession, chat_id: str) -> None:
+    row = await db.get(Chat, str(chat_id))
+    if row is not None:
+        row.is_active = False
+        row.updated_at = _now()
+    _SEEN_CHATS.pop(str(chat_id), None)
+
+
+async def chat_counts(db: AsyncSession) -> dict:
+    total = (await db.scalar(select(func.count()).select_from(Chat))) or 0
+    active = (await db.scalar(select(func.count()).select_from(Chat).where(Chat.is_active.is_(True)))) or 0
+    return {"total": total, "active": active}
+
+
+async def is_blocked(db: AsyncSession, chat_id: str) -> bool:
+    u = (await db.scalars(select(User).where(User.chat_id == str(chat_id)))).first()
+    return bool(u and u.is_blocked)
+
+
+async def set_blocked(db: AsyncSession, chat_id: str, blocked: bool) -> bool:
+    u = (await db.scalars(select(User).where(User.chat_id == str(chat_id)))).first()
+    if u is None:
+        return False
+    u.is_blocked = blocked
+    await db.commit()
+    return True

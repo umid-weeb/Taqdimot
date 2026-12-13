@@ -47,15 +47,17 @@ def _planner_user(topic: str, n: int, lang: str, extra: str) -> str:
         '"topic_en": "<mavzuning inglizcha nomi, rasm qidirish uchun>", '
         '"sections": [{"heading": "<slayd sarlavhasi>", '
         '"intent": "title|content|stats|compare|steps|timeline|quote|closing", '
-        '"key_points": ["<qisqa fikr>", ...], '
+        '"key_points": ["<aniq fikr: fakt, sabab yoki misol bilan>", ...], '
         '"image_query": "<shu slayd uchun inglizcha rasm qidiruv iborasi yoki bo\'sh>"}]}\n'
-        f"Aniq {n} ta section. Yolg'on statistika kiritmang. image_query aniq va inglizcha bo'lsin."
+        f"Aniq {n} ta section; har bo'limda 4-5 ta key_points. Yolg'on statistika kiritmang. image_query aniq va inglizcha bo'lsin."
     )
 
 
 _FORMATTER_SYS = (
     "Siz taqdimot dizayneri sisiz. Reja bo'limini chiroyli, aniq Slide Schema v2 slaydga aylantirasiz. "
-    "Matn qisqa va ta'sirli bo'lsin (slayd — kitob emas). Faqat haqiqiy JSON qaytaring."
+    "Har slayd mazmunga boy bo'lsin: 3-4 karta yoki band, har card_body 2-3 to'liq jumla (25-45 so'z) — "
+    "aniq fakt, sabab-oqibat, misol yoki izoh bilan; umumiy, suvli gaplar va takror yo'q. "
+    "Faqat haqiqiy JSON qaytaring."
 )
 
 
@@ -81,14 +83,14 @@ def _formatter_user(title: str, lang: str, sections: list[dict], position: str =
         '{"slides": [{"layout": "<layout>", "elements": [<element>, ...]}]}\n\n'
         "LAYOUT (intent ga qarab tanlang):\n"
         "- title (1-slayd): text(role=title), text(role=subtitle)\n"
-        "- bento_cards (content): text(role=title) + 2-4 card(card_title,card_body)\n"
+        "- bento_cards (content): text(role=title) + 3-4 card(card_title,card_body)\n"
         "- two_column (compare): text(role=title) + card(card_title,card_body,column=left|right) lar\n"
         "- stat_grid (stats): text(role=title) + 2-4 stat(stat_val,stat_lbl)\n"
         "- flowchart (steps): text(role=title) + 2-5 step(step_num,step_title,step_desc)\n"
         "- comparison_table (compare): text(role=title) + table(columns,rows)\n"
         "- timeline (timeline): text(role=title) + 2-5 event(date,title,desc)\n"
         "- quote: quote(text,author)\n"
-        "- image_showcase (content+rasm): text(role=title) + 2-3 card(card_title,card_body)\n"
+        "- image_showcase (content+rasm): text(role=title) + 3 card(card_title,card_body)\n"
         "- closing (oxirgi): text(role=title), text(role=body)\n\n"
         "Element shakllari:\n"
         '{"type":"text","role":"title|subtitle|body","text":"..."}\n'
@@ -146,7 +148,7 @@ _PRO_FORMATTER_SYS = (
     "Siz konsalting darajasidagi taqdimot dizayneri sisiz. Har bo'limni aniq, ta'sirli, "
     "vizual boy Slide Schema v2 slaydga aylantirasiz. Qoidalar: (1) sarlavha — action title "
     "(xulosa gap); (2) oddiy bullet o'rniga tuzilgan layoutlarni afzal ko'ring (stat_grid, "
-    "comparison_table, flowchart, timeline, two_column); (3) matn qisqa va zич; (4) har slaydga "
+    "comparison_table, flowchart, timeline, two_column); (3) matn zich va mazmunli — har karta 2-3 jumla, aniq dalil bilan; (4) har slaydga "
     "'notes' — ma'ruzachi izohi. Faqat haqiqiy JSON."
 )
 
@@ -166,8 +168,8 @@ def _pro_formatter_user(title: str, lang: str, sections: list[dict], position: s
         "- two_column (compare/qarshi): text(role=title) + card(...,column=left|right)\n"
         "- flowchart (steps/jarayon): text(role=title) + 2-5 step(step_num,step_title,step_desc)\n"
         "- timeline (vaqt/bosqich): text(role=title) + 2-5 event(date,title,desc)\n"
-        "- bento_cards (content): text(role=title) + 2-4 card(card_title,card_body)\n"
-        "- image_showcase (content+rasm): text(role=title) + 2-3 card(card_title,card_body)\n"
+        "- bento_cards (content): text(role=title) + 3-4 card(card_title,card_body)\n"
+        "- image_showcase (content+rasm): text(role=title) + 3 card(card_title,card_body)\n"
         "- quote: quote(text,author)\n"
         "- closing (oxirgi): text(role=title) + text(role=body)\n\n"
         "Element shakllari:\n"
@@ -395,7 +397,7 @@ async def generate(topic: str, *, slide_count: int = 8, language: str = "o'zbek"
     planner_sys = _PRO_PLANNER_SYS if pro else _PLANNER_SYS
     planner_usr = (_pro_planner_user if pro else _planner_user)(topic, slide_count, language, extra)
     plan = await ai.complete(planner_sys, planner_usr, json_mode=True,
-                             temperature=0.5 if pro else 0.6, max_tokens=4096 if pro else 2048, pro=pro)
+                             temperature=0.5 if pro else 0.6, max_tokens=min(8192, (4096 if pro else 3072) + 220 * slide_count), pro=pro)
     title = str(plan.get("title") or topic).strip()
     subtitle = str(plan.get("subtitle") or "").strip()
     topic_en = str(plan.get("topic_en") or "").strip()
@@ -445,5 +447,63 @@ async def generate(topic: str, *, slide_count: int = 8, language: str = "o'zbek"
         except Exception as exc:  # noqa: BLE001 — rasm ixtiyoriy, hech qachon generatsiyani buzmaydi
             log.info("rasm boyitish o'tkazib yuborildi: %s", exc)
 
+    deck["topic_en"] = topic_en
     log.info("deck tayyor: %s slayd (%s)", len(deck["slides"]), title)
     return deck
+
+
+# --------------------------- foydalanilgan adabiyotlar ---------------------------
+REF_HEADING = {"uz": "Foydalanilgan adabiyotlar", "ru": "Список использованной литературы", "en": "References"}
+MAX_REFS = 6
+
+
+async def reference_lines(topic: str, topic_en: str, lang: str, *, user_file: str = "") -> list[str]:
+    """Taqdimot oxiri uchun REAL manbalar (OpenAlex + Wikipedia, `refs.search`) — AI to'qimaydi.
+
+    Tarmoq bo'lmasa bir marta qayta uriniladi. Baribir topilmasa — ensiklopediyadagi mavzu sahifasiga
+    havola (haqiqiy, tekshiriladigan manzil) qo'yiladi; soxta kitob/maqola hech qachon yozilmaydi."""
+    from datetime import datetime
+
+    from . import refs
+    lines: list[str] = []
+    if user_file:
+        lines.append(f"{user_file} — foydalanuvchi taqdim etgan manba.")
+    queries = [q for q in (topic_en, topic) if q]
+    found: list = []
+    for _ in range(2):
+        try:
+            found = await refs.search(queries, topic, lang if lang in ("uz", "ru", "en") else "uz",
+                                      MAX_REFS, datetime.now().year - 15)
+        except Exception as exc:  # noqa: BLE001 — manba qidiruvi hech qachon deckni yiqitmaydi
+            log.info("manba qidiruvi xato: %s", exc)
+            found = []
+        if found:
+            break
+    for src in found:
+        try:
+            lines.append(src.gost())
+        except Exception:  # noqa: BLE001
+            continue
+    if len(lines) <= (1 if user_file else 0):
+        from urllib.parse import quote
+        wl = lang if lang in ("uz", "ru", "en") else "uz"
+        lines.append(f"Vikipediya — «{topic}». — URL: https://{wl}.wikipedia.org/w/index.php?search="
+                     f"{quote(topic)} (erkin ensiklopediya).")
+    return lines[:MAX_REFS]
+
+
+def insert_references(deck: dict, lines: list[str], lang: str = "uz") -> None:
+    """«Foydalanilgan adabiyotlar» slaydini yakuniy (closing) slayddan OLDIN qo'yadi: deck tartibi
+    «… → Xulosa → Adabiyotlar → Rahmat» bo'ladi va uchala quruvchi (Oddiy, Professional, 3D) yakuniy
+    slaydni avvalgidek oxirida ko'radi. Takror chaqirilsa ikkinchi slayd qo'shilmaydi."""
+    if not lines:
+        return
+    slides_ = deck.setdefault("slides", [])
+    if any(sl.get("references") for sl in slides_):
+        return
+    heading = REF_HEADING.get(lang, REF_HEADING["uz"])
+    ref = {"layout": "bento_cards", "references": True,
+           "elements": [{"type": "text", "role": "title", "text": heading},
+                        {"type": "text", "role": "body", "text": "\n".join(x[:300] for x in lines[:MAX_REFS])}]}
+    pos = len(slides_) - 1 if (len(slides_) > 1 and slides_[-1].get("layout") == "closing") else len(slides_)
+    slides_.insert(pos, ref)

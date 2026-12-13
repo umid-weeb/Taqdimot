@@ -1553,6 +1553,10 @@ def build(deck: dict, palette: Dict[str, str], language: str = "uz", display_fon
                         next((b for b in images.values()), None)
                     png = designs.cover_png(bundle_id, p["title"] or deck_title, p["subtitle"], p["agenda"], total,
                                             image=hero)
+                if deck.get("author"):
+                    from . import author as _au
+                    png = _au.stamp(png, str(deck["author"]), bg=theme.bg, fg=theme.fg, accent=theme.accent,
+                                    lang=language if language in ("uz", "ru", "en") else "uz")
                 slide.shapes.add_picture(io.BytesIO(png), 0, 0, px(W), px(H))
                 if raw.get("notes"):
                     slide.notes_slide.notes_text_frame.text = str(raw["notes"])[:8000]
@@ -1599,6 +1603,11 @@ def build(deck: dict, palette: Dict[str, str], language: str = "uz", display_fon
                 pass
             elif layout in ("title", "hero_image"):
                 title_slide(c, p, total)
+                if idx == 0 and deck.get("author"):
+                    from . import author as _au
+                    c.text(W - PAD_X - 620, H - PAD_BOTTOM - 70, 620, 40,
+                           f"{_au.LABEL.get(language, _au.LABEL['uz'])}: {_au.clean(str(deck['author']))}",
+                           20, theme.fg, bold=True, align=PP_ALIGN.RIGHT)
             elif layout == "closing":
                 closing_slide(c, p, last=idx == total - 1)
             elif layout == "quote":

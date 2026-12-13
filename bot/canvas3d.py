@@ -281,6 +281,28 @@ def card_textimage(look: Look, kicker: str, title: str, paragraph: str, label: s
     return Card("textimage", img, (zx0 / CW, 120 / CH, (zx1 - zx0) / CW, (CH - 240) / CH))
 
 
+def card_references(look: Look, title: str, items: list[str]) -> Card:
+    """«Foydalanilgan adabiyotlar»: raqamlangan manbalar, kichikroq shrift; o'ngda model zonasi."""
+    from PIL import Image, ImageDraw
+    img = Image.new("RGB", (CW, CH), look.cream)
+    dr = ImageDraw.Draw(img)
+    _gold_bar(dr, look)
+    x, w = 120, int(CW * 0.52)
+    _tracked(dr, (x, 96), "ADABIYOTLAR", _font("sans_md", 25), look.sub_c, 4)
+    ft = _fit_title(dr, title, w, 64, 44, 2)
+    y = _block(dr, x, 138, w, title, ft, look.ink_c, lh=1.15, max_lines=2) + 44
+    bf, nf = _font("sans", 25), _font("sans_md", 25)
+    for i, it in enumerate(items[:6]):
+        if y > CH - 110:
+            break
+        dr.text((x, y), f"{i + 1}.", font=nf, fill=look.accent)
+        y = _block(dr, x + 44, y, w - 44, it.replace("№", "No."), bf, look.ink_c, lh=1.35, max_lines=3) + 14
+    zx0, zx1 = int(CW * 0.64), CW - 120
+    _panel(img, (zx0, 120, zx1, CH - 120), _mix(look.cream, look.accent, 0.12), _mix(look.cream, look.dark, 0.16),
+           dots=_mix(look.cream, look.dark, 0.18))
+    return Card("textimage", img, (zx0 / CW, 120 / CH, (zx1 - zx0) / CW, (CH - 240) / CH))
+
+
 def card_chart(look: Look, kicker: str, title: str, chart: dict) -> Card:
     """Gorizontal ustunli diagramma (birinchi seriya) + o'ngda model zonasi."""
     from PIL import Image, ImageDraw
@@ -385,8 +407,12 @@ def cards_from_deck(deck: dict, bundle_id: str) -> list[Card]:
         kicker = p["subtitle"] if (p["subtitle"] and len(p["subtitle"]) <= 40) else f"BO'LIM {idx:02d}"
         notes = str(raw.get("notes") or "")[:8000]
         if layout == "title" or idx == 0:
-            c = card_cover(look, str(deck.get("subtitle") or deck.get("kicker") or "Taqdimot")[:40],
-                           title, p["subtitle"] or " · ".join(p["agenda"][:3]))
+            sub = p["subtitle"] or " · ".join(p["agenda"][:3])
+            if deck.get("author"):
+                sub = f"Tayyorladi: {str(deck['author'])[:60]}"
+            c = card_cover(look, str(deck.get("subtitle") or deck.get("kicker") or "Taqdimot")[:40], title, sub)
+        elif raw.get("references"):
+            c = card_references(look, title, p["texts"])
         elif layout == "closing":
             items = p["texts"][:4] or [a for a in p["agenda"]][:4]
             c = card_closing(look, title or "Rahmat", p["subtitle"], items)

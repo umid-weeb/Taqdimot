@@ -17,11 +17,12 @@ from sqlalchemy import update
 from . import db as dbm
 
 # Narx qo'yiladigan xizmatlar — admin panelida shu tartibda ko'rinadi.
-# (quiz pullik emas: u interaktiv test yechish oqimi, generatsiya emas.)
+# Quiz: faqat «📝 Test yaratish» (AI test tuzadi) pullik; tayyor testni yechish va guruh testi bepul.
 SERVICES: list[tuple[str, str]] = [
     ("slides:taqdimot", "🖥️ Taqdimot (Slayd)"),
     ("slides:pro", "💼 Professional slayd"),
     ("slides:3d", "🧊 3D taqdimot"),
+    ("tool:quiz", "🧠 Test yaratish (Quiz)"),
     ("tool:krosvord", "🧩 Krosvord"),
     ("tool:infografika", "📊 Infografika"),
     ("tool:insho", "🖊️ Insho / Essey"),
@@ -40,7 +41,7 @@ CURRENCY = "so'm"
 # taxminan 100–1 500 so'm — narxlar uni bir necha barobar qoplaydi (tahlil: commit xabarida).
 DEFAULTS: dict[str, int] = {
     "slides:taqdimot": 3000, "slides:pro": 5000, "slides:3d": 7000,
-    "tool:krosvord": 1000, "tool:infografika": 2000, "tool:insho": 8000,
+    "tool:quiz": 1000, "tool:krosvord": 1000, "tool:infografika": 2000, "tool:insho": 8000,
     "doc:mustaqil_ish": 8000, "doc:referat": 7000, "doc:kurs_ishi": 9000,
     "doc:diplom": 10000, "doc:maqola": 10000, "doc:tezis": 4000,
 }
@@ -124,21 +125,25 @@ async def charge(db, chat_id: str, key: str) -> tuple[bool, int, int]:
         update(dbm.User)
         .where(dbm.User.chat_id == str(chat_id), dbm.User.balance >= price)
         .values(balance=dbm.User.balance - price))
+    ok = res.rowcount == 1
+    if ok:
+        dbm.ledger(db, chat_id, "charge", -price, key)
     await db.commit()
-    return (res.rowcount == 1), price, await _balance(db, chat_id)
+    return ok, price, await _balance(db, chat_id)
 
 
-async def refund(db, chat_id: str, amount: int) -> None:
+async def refund(db, chat_id: str, amount: int, key: str = "") -> None:
     """Yechilgan summani qaytaradi (generatsiya muvaffaqiyatsiz bo'lsa)."""
     if not amount or amount <= 0:
         return
     await db.execute(
         update(dbm.User).where(dbm.User.chat_id == str(chat_id))
         .values(balance=dbm.User.balance + int(amount)))
+    dbm.ledger(db, chat_id, "refund", int(amount), key)
     await db.commit()
 
 
-async def topup(db, chat_id: str, amount: int) -> tuple[bool, int]:
+async def topup(db, chat_id: str, amount: int, by: str = "") -> tuple[bool, int]:
     """Admin balansni o'zgartiradi (+ to'ldirish, − tuzatish). ATOMIK; balans manfiyga tushmaydi.
 
     Qaytaradi: (ok, yangi_balans). ok=False => foydalanuvchi yo'q yoki balans yetmaydi."""
@@ -147,5 +152,17 @@ async def topup(db, chat_id: str, amount: int) -> tuple[bool, int]:
         update(dbm.User)
         .where(dbm.User.chat_id == str(chat_id), dbm.User.balance + amount >= 0)
         .values(balance=dbm.User.balance + amount))
+    ok = res.rowcount == 1
+    if ok:
+        dbm.ledger(db, chat_id, "topup", amount, note=f"admin {by}" if by else "")
     await db.commit()
-    return (res.rowcount == 1), await _balance(db, chat_id)
+    return ok, await _balance(db, chat_id)
+
+
+async def credit(db, chat_id: str, amount: int, kind: str, note: str = "") -> None:
+    """Bonus qo'shadi (referal) — ATOMIK UPDATE, jurnal bilan. Commit chaqiruvchida."""
+    if amount <= 0:
+        return
+    await db.execute(update(dbm.User).where(dbm.User.chat_id == str(chat_id))
+                     .values(balance=dbm.User.balance + int(amount)))
+    dbm.ledger(db, chat_id, kind, int(amount), note=note)
