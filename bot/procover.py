@@ -12,6 +12,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from . import bundles
+from .textcut import cut
 
 W, H = 1920, 1080
 FONTS = Path(__file__).resolve().parent / "assets" / "fonts"
@@ -55,14 +56,34 @@ def _wrap(dr, text: str, font, max_w: float) -> list[str]:
 
 
 def _clip(dr, lines: list[str], font, max_w: float, n: int) -> list[str]:
-    if len(lines) <= n:
-        return lines
-    out = lines[:n]
-    last = out[-1]
-    while last and dr.textlength(last + "…", font=font) > max_w:
-        last = last[:-1].rstrip()
-    out[-1] = last + "…"
-    return out
+    """n qatordan oshsa — so'z chegarasida to'xtaydi, «…» qo'yilmaydi."""
+    return lines[:n]
+
+
+def _fit_lines(dr, text: str, font, w: float, n: int, lh: float):
+    """Shu balandlikka (n qator) sig'adigan shrift: avval 72 % gacha kichrayadi, keyin oxirgi jumlalar
+    tashlanadi; baribir sig'masa so'z chegarasida to'xtaydi. Hech qachon «…» va yarim so'z emas."""
+    import re as _re
+    from PIL import ImageFont
+    height = n * font.size * lh
+    path, size0 = getattr(font, "path", ""), font.size
+    f, size = font, font.size
+    while True:
+        allowed = max(1, int(height // (size * lh) + 1e-6))
+        lines = _wrap(dr, text, f, w)
+        if len(lines) <= allowed:
+            return f, lines
+        if not path or size <= size0 * 0.72:
+            break
+        size -= 2
+        f = ImageFont.truetype(path, size)
+    parts = _re.split(r"(?<=[.!?])\s+", (text or "").strip())
+    while len(parts) > 1:
+        parts.pop()
+        lines = _wrap(dr, " ".join(parts), f, w)
+        if len(lines) <= allowed:
+            return f, lines
+    return f, [ln.rstrip(" ,;:-–—") for ln in lines[:allowed]]
 
 
 def _fit(dr, text: str, fname: str, w: float, start: int, minimum: int, lines: int):
@@ -76,7 +97,7 @@ def _fit(dr, text: str, fname: str, w: float, start: int, minimum: int, lines: i
 
 
 def _block(dr, x, y, w, text, font, fill, *, lh=1.2, n=4, align="left") -> float:
-    lines = _clip(dr, _wrap(dr, text, font, w), font, w, n)
+    font, lines = _fit_lines(dr, text, font, w, n, lh)
     step = font.size * lh
     for i, ln in enumerate(lines):
         tx = x if align == "left" else x + (w - dr.textlength(ln, font=font)) / 2
@@ -289,7 +310,7 @@ def _cinematic(c: _Ctx):
     if c.agenda:
         ax = x
         for i, a in enumerate(c.agenda):
-            label = f"{i + 1:02d}  {a[:34]}"
+            label = f"{i + 1:02d}  {cut(a, 34, sentence=False)}"
             f = _font(c.bf, 26)
             dr.text((ax, 900), label, font=f, fill=_mix(c.ink, c.bg, 0.15))
             ax += dr.textlength(label, font=f) + 44
@@ -339,7 +360,7 @@ def _lab(c: _Ctx):
     ft = _fit(dr, c.title, c.tf, tw, 120, 66, 4)
     y = _block(dr, x, 190, tw, c.title, ft, c.ink, lh=1.08, n=4) + 50
     for i, a in enumerate(c.agenda):
-        dr.text((x, y + i * 50), f"[{i + 1:02d}]  {a[:60]}", font=_font(c.bf, 26), fill=_mix(c.ink, c.bg, 0.2))
+        dr.text((x, y + i * 50), f"[{i + 1:02d}]  {cut(a, 60, sentence=False)}", font=_font(c.bf, 26), fill=_mix(c.ink, c.bg, 0.2))
     _tracked(dr, (x, 990), f"{c.count}  ·  OSONSLAYD PRO", _font(c.bf, 22), c.muted, 2)
     if ph:
         fx, fy = W - 120 - 600, 200

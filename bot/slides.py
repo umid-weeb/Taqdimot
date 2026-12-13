@@ -17,7 +17,7 @@ import asyncio
 import logging
 import re
 
-from . import ai, images
+from . import ai, images, textcut
 
 log = logging.getLogger("buyurtma.slides")
 
@@ -191,7 +191,8 @@ def _as_list(v) -> list:
 
 
 def _s(v, n: int) -> str:
-    return str(v).strip()[:n] if v is not None else ""
+    """Qisqartirish so'z o'rtasida emas (bot/textcut.py)."""
+    return textcut.cut(v, n)
 
 
 def _norm_element(el: dict) -> dict | None:
@@ -324,6 +325,64 @@ def _english_query(sec: dict, topic_en: str, title: str) -> str:
     return base
 
 
+# Rasm so'rovidagi «bezak» so'zlar: Pro rejachi so'rovni stok-foto promptidek yozadi («... professional
+# corporate style, glowing nodes») — Commons qidiruvi bunday uzun matnga hech narsa topmaydi.
+_QUERY_FILLER = frozenset("""
+a an the of and or with without in on at for to from by into over under against near its their his her
+showing representing depicting highlighting featuring illustrating symbolizing transitioning working
+professional corporate business style styled modern subtle glowing majestic inspiring grand beautiful
+stunning dramatic clean minimalist minimal elegant vibrant abstract conceptual concept background overlay
+illustration illustrated infographic diagram photo photograph image picture render rendering realistic
+high quality detailed close closeup view scene theme themed historical ancient old new clear blue sky
+dark light bright soft warm cool colorful colourful vintage digital nodes routes highlighted unified
+fragmented regions borders pillars three two four five several various many some 3d 2d bustling busy
+blending comparison cards card cross-section cutaway division data visualization grid futuristic
+strategy strategic statehood dependent iconic symbolic metaphor representation chart organizational
+""".split())
+_ABSTRACT = frozenset("""
+statehood governance model role importance significance strategy strategies process processes impact
+influence development history overview introduction analysis features characteristics principles
+policy policies management structure aspects factors issues problems solutions
+""".split())
+
+
+def _query_candidates(q: str, *, max_words: int = 4) -> list[str]:
+    """Uzun «prompt» so'rovdan Commons topa oladigan qisqa so'rovlar (tartib bilan sinaladi).
+
+    1) birinchi band («,» va « or » gacha) mazmunli so'zlari; 2) atoqli otlar; 3) birinchi 2 so'z."""
+    q = (q or "").strip()
+    if not q or any(ord(c) > 127 for c in q):
+        return [q] if q else []
+    first = re.split(r",|;|:|\s+or\s+|\s+-\s+", q, maxsplit=1)[0]
+    words = [w.strip("'\"()[].!?") for w in first.split()]
+    words = [re.sub(r"'s$", "", w) for w in words if w and not re.fullmatch(r"\d+[dD]", w)]
+    content = [w for w in words if w.lower() not in _QUERY_FILLER and len(w) > 1]
+    toks = re.findall(r"\b[A-Za-z][\w'-]*", q)[1:]          # birinchi so'z bosh harfli bo'lgani uchun atoqli emas
+    proper = [w for w in toks if w[0].isupper() and w.lower() not in _QUERY_FILLER]
+    proper = [re.sub(r"'s$", "", w) for w in proper]
+    out: list[str] = []
+    # birinchi 2 so'zga qisqartirilgan uchinchi variant olib tashlandi: «Bustling Silk» — ipak yostiqcha,
+    # «3D division» — dengiz piyodalari diviziyasi chiqardi. Noto'g'ri rasm rasmsizlikdan yomonroq.
+    for cand in (" ".join(content[:max_words]), " ".join(dict.fromkeys(proper[:3]))):
+        cand = cand.strip()
+        # yolg'iz umumiy so'z («manuscript») — istalgan qo'lyozma chiqadi: atoqli ot bo'lmasa olinmaydi
+        if len(cand.split()) < 2 and not (cand[:1].isupper()):
+            continue
+        if cand and cand.lower() not in (c.lower() for c in out):
+            out.append(cand)
+    clean = not any(w.lower() in _QUERY_FILLER or re.fullmatch(r"\d+[dD]", w) for w in q.split())
+    if clean and q.lower() not in (c.lower() for c in out) and len(q.split()) <= max_words:
+        out.insert(0, q)
+    return out[:3]
+
+
+def _subject_core(topic_en: str) -> str:
+    """«Amir Temur's Statehood and Governance Model» -> «Amir Temur» (must-filtr va umumiy hovuz uchun)."""
+    words = [re.sub(r"'s$", "", w.strip("'\",.:;()")) for w in (topic_en or "").split()]
+    core = [w for w in words if w and w.lower() not in _QUERY_FILLER and w.lower() not in _ABSTRACT]
+    return " ".join(core[:4]) or (topic_en or "").strip()
+
+
 async def _enrich_images(deck: dict, sections: list[dict], topic: str, topic_en: str, lang: str) -> None:
     """Har bir kontent slaydiga mavzuga mos, litsenziyasi toza rasm (Wikimedia Commons / Wikipedia).
 
@@ -349,7 +408,8 @@ async def _enrich_images(deck: dict, sections: list[dict], topic: str, topic_en:
     except asyncio.TimeoutError:
         topic_en = topic_en or topic
         queries, cover_q = {i: topic_en for i in content}, topic_en
-    must = topic_en
+    core = _subject_core(topic_en)
+    must = core
     sem = asyncio.Semaphore(_SEARCH_CONCURRENCY)
 
     async def _search(q: str, limit: int, photo: bool = False) -> list[dict]:
@@ -361,11 +421,36 @@ async def _enrich_images(deck: dict, sections: list[dict], topic: str, topic_en:
                 log.info("rasm qidiruvi xato (%s): %s", q, exc)
                 return []
 
+    core_terms = images._terms(core)
+
+    def _on_topic(q: str, im: dict) -> bool:
+        """Qisqartirilgan so'rov natijasi: so'rov so'zlarining kamida 3/4 qismi yoki mavzu yadrosi so'zi
+        rasm nomi/tavsifida bo'lsin (yarim moslik — «Statehood Amir» -> AQSh Kongressi — o'tmaydi)."""
+        hay = f"{im.get('caption', '')} {im.get('about', '')}"
+        qt = images._terms(q)
+        return images._relevance(qt, hay) >= 0.75 or (bool(core_terms) and images._relevance(core_terms, hay) > 0)
+
+    async def _chain(qs: list[str], limit: int, photo: bool = False, raw: str = "") -> list[dict]:
+        """So'rovlarni tartib bilan sinaydi. Asl so'rov natijasi images.search_photos'ning o'z moslik
+        filtridan o'tgan; qisqartirilgan variantlarniki qo'shimcha tekshiriladi (_on_topic)."""
+        for q in qs:
+            found = [im for im in await _search(q, limit, photo) if q == raw or _on_topic(q, im)]
+            if found:
+                return found
+        return []
+
+    topic_qs = list(dict.fromkeys(q for q in (topic_en, core if len(core.split()) >= 2 else "") if q))
+
     async def _all():
-        cover = asyncio.create_task(_search(cover_q, 2, True))
-        pool = asyncio.create_task(_search(topic_en, max(8, len(content) + 2)))
-        own = await asyncio.gather(*[_search(queries[i], 3) for i in content])
-        return await cover, await pool, own
+        cover = asyncio.create_task(_chain(list(dict.fromkeys(_query_candidates(cover_q) + topic_qs)), 2, True,
+                                           raw=cover_q))
+        # umumiy hovuz har doim qat'iy: rasm nomida mavzu yadrosi so'zi bo'lsin (istalgan slaydga tushadi)
+        pool = asyncio.create_task(_chain(topic_qs, max(8, len(content) + 2)))
+        own = await asyncio.gather(*[_chain(_query_candidates(queries[i]), 3, raw=queries[i]) for i in content])
+        pool_found = await pool
+        if not pool_found and core and core.lower() not in (q.lower() for q in topic_qs):
+            pool_found = [im for im in await _search(core, max(8, len(content) + 2)) if _on_topic(core, im)]
+        return await cover, pool_found, own
 
     try:
         cover, pool, own = await asyncio.wait_for(_all(), ENRICH_TIMEOUT)
@@ -377,8 +462,10 @@ async def _enrich_images(deck: dict, sections: list[dict], topic: str, topic_en:
     if cover:
         slides[0]["elements"].append(_image_el(cover[0], role="hero"))
         used.add(cover[0]["url"])
+    # umumiy hovuz: avval boshqa slaydlarning ortiqcha natijalari (aniq so'rov), keyin mavzu qidiruvi
+    spare = [im for found in own for im in found[1:]]
     for i, found in zip(content, own):
-        pick = next((im for im in list(found) + list(pool) if im["url"] not in used), None)
+        pick = next((im for im in list(found) + spare + list(pool) if im["url"] not in used), None)
         if not pick:
             continue
         used.add(pick["url"])
@@ -535,6 +622,6 @@ def insert_references(deck: dict, lines: list[str], lang: str = "uz") -> None:
     heading = REF_HEADING.get(lang, REF_HEADING["uz"])
     ref = {"layout": "bento_cards", "references": True,
            "elements": [{"type": "text", "role": "title", "text": heading},
-                        {"type": "text", "role": "body", "text": "\n".join(x[:300] for x in lines[:MAX_REFS])}]}
+                        {"type": "text", "role": "body", "text": "\n".join(textcut.cut(x, 300, sentence=False) for x in lines[:MAX_REFS])}]}
     pos = len(slides_) - 1 if (len(slides_) > 1 and slides_[-1].get("layout") == "closing") else len(slides_)
     slides_.insert(pos, ref)

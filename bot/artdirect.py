@@ -417,7 +417,7 @@ def sample_spec(direction_id: str) -> Spec:
 
 
 # ============================================================ karusel namunalari
-PREVIEW_VERSION = 2  # rangli fon
+PREVIEW_VERSION = 3  # rangli fon; so'z o'rtasida kesilmaydi
 _SAMPLES = {
     "editorial": ("Jadidlar: ma'rifat orqali uyg'onish", "XX asr boshidagi islohot harakati",
                   ["Usuli jadid maktablari", "Matbuot va teatr", "Merosning bugungi ahamiyati"]),

@@ -34,6 +34,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from . import bundles, config, pptx_v2
+from .textcut import cut
 from .designs import DEFAULT_KEY, Pal, _lum, _mix
 
 log = logging.getLogger("buyurtma.canvas3d")
@@ -42,7 +43,7 @@ ASSETS = Path(__file__).resolve().parent / "assets"
 MODELS_DIR = ASSETS / "models3d"
 FRAMES_DIR = MODELS_DIR / "frames"
 FONTS_DIR = ASSETS / "fonts"
-ANIM_VERSION = 2
+ANIM_VERSION = 3
 ANIM_DIR = config.DATA_DIR / "anim3d"
 ANIM_DIR.mkdir(exist_ok=True)
 
@@ -63,6 +64,39 @@ def _font(kind: str, size: int):
         return _sans(int(size), kind.endswith(("sb", "md")))
 
 
+_FALLBACK_FACE = {"Barlow-Regular.ttf": "FiraSans-Regular.ttf", "Barlow-Medium.ttf": "FiraSans-Medium.ttf",
+                  "Barlow-SemiBold.ttf": "FiraSans-SemiBold.ttf"}
+
+
+@lru_cache(maxsize=32)
+def _cmap(path: str) -> frozenset:
+    try:
+        from fontTools.ttLib import TTFont
+        return frozenset(TTFont(path).getBestCmap() or ())
+    except Exception:  # noqa: BLE001 — tekshirib bo'lmasa, shriftga ishonamiz
+        return frozenset()
+
+
+@lru_cache(maxsize=256)
+def _face(path: str, size: int):
+    from PIL import ImageFont
+    return ImageFont.truetype(path, int(size))
+
+
+def _glyph_safe(font, text: str):
+    """Shriftda harf bo'lmasa (Barlow'da kirill yo'q — ▮▮▮ chiqardi) o'sha qalinlikdagi Fira Sans'ga o'tadi."""
+    path = getattr(font, "path", "") or ""
+    cm = _cmap(path) if path else frozenset()
+    if not cm or all(ord(ch) in cm or ch.isspace() for ch in text or ""):
+        return font
+    name = Path(path).name
+    alt = FONTS_DIR / _FALLBACK_FACE.get(name, "FiraSans-Regular.ttf")
+    try:
+        return _face(str(alt), font.size)
+    except OSError:
+        return font
+
+
 def _wrap(dr, text: str, font, max_w: float) -> list[str]:
     words, lines, cur = (text or "").split(), [], ""
     for w in words:
@@ -78,31 +112,74 @@ def _wrap(dr, text: str, font, max_w: float) -> list[str]:
 
 
 def _clip_lines(dr, lines: list[str], font, max_w: float, n: int) -> list[str]:
-    if len(lines) <= n:
-        return lines
-    out = lines[:n]
-    last = out[-1]
-    while last and dr.textlength(last + "…", font=font) > max_w:
-        last = last[:-1].rstrip()
-    out[-1] = last + "…"
-    return out
+    """n qatordan oshsa — so'z chegarasida to'xtaydi, «…» qo'yilmaydi (slaydda kesilgan matn ko'rinmasin)."""
+    return lines[:n]
+
+
+def _fit_block(dr, text: str, font, w: float, max_lines: int, lh: float):
+    """Matn shu balandlikka (max_lines × qator) sig'adigan shrift va qatorlar: avval shrift kichrayadi
+    (72 % gacha), keyin ham sig'masa oxirgi to'liq jumlalar olib tashlanadi — hech qachon «…» emas."""
+    import re as _re
+    font = _glyph_safe(font, text)
+    height = max_lines * font.size * lh
+    path, size0 = getattr(font, "path", ""), font.size
+    size, f = size0, font
+    while True:
+        allowed = max(1, int(height // (size * lh) + 1e-6))
+        lines = _wrap(dr, text, f, w)
+        if len(lines) <= allowed:
+            return f, lines
+        if not path or size <= size0 * 0.72:
+            break
+        size -= 2
+        f = _face(path, size)
+    parts = _re.split(r"(?<=[.!?])\s+", (text or "").strip())
+    while len(parts) > 1:
+        parts.pop()
+        lines = _wrap(dr, " ".join(parts), f, w)
+        if len(lines) <= allowed:
+            return f, lines
+    return f, lines[:allowed]
 
 
 def _tracked(dr, xy, text: str, font, fill, track: float) -> float:
     """Harflar orasi kengaytirilgan matn (Prezi kicker'lari). Qaytaradi: kenglik."""
     x, y = xy
+    font = _glyph_safe(font, text)
     for ch in text:
         dr.text((x, y), ch, font=font, fill=fill)
         x += dr.textlength(ch, font=font) + track
     return x - xy[0]
 
 
+def _tracked_fit(dr, xy, text: str, font, fill, track: float, max_w: float) -> float:
+    """Kicker/ustun yorlig'i bir qatorda: sig'masa shrift kichrayadi (75 % gacha), keyin so'z chegarasida
+    qisqaradi — harf o'rtasida («MUHITL») kesilmaydi."""
+    text = (text or "").strip()
+    font = _glyph_safe(font, text)
+    path, size = getattr(font, "path", ""), font.size
+
+    def width(t, f):
+        return sum(dr.textlength(ch, font=f) + track for ch in t) - track if t else 0
+
+    f = font
+    while path and width(text, f) > max_w and f.size > size * 0.75:
+        f = _face(path, f.size - 1)
+    words = text.split()
+    while len(words) > 1 and width(" ".join(words), f) > max_w:
+        words.pop()
+    out = " ".join(words).rstrip(" ,;:·-–—")
+    if out.count("(") > out.count(")"):    # yopilmagan qavs («GAZ GIGANTLARI (YUPITER») — qavs ichi tashlanadi
+        out = out[:out.rfind("(")].rstrip(" ,;:·-–—") or out
+    return _tracked(dr, xy, out, f, fill, track)
+
+
 def _block(dr, x, y, w, text, font, fill, *, lh=1.42, max_lines=6) -> float:
-    """Ko'p qatorli matn bloki. Qaytaradi: tugagan y."""
-    lines = _clip_lines(dr, _wrap(dr, text, font, w), font, w, max_lines)
-    step = font.size * lh
+    """Ko'p qatorli matn bloki (sig'masa shrift kichrayadi). Qaytaradi: tugagan y."""
+    f, lines = _fit_block(dr, text, font, w, max_lines, lh)
+    step = f.size * lh
     for i, ln in enumerate(lines):
-        dr.text((x, y + i * step), ln, font=font, fill=fill)
+        dr.text((x, y + i * step), ln, font=f, fill=fill)
     return y + len(lines) * step
 
 
@@ -156,6 +233,37 @@ class Card:
     img: object                     # PIL RGB, CW×CH
     zone: tuple[float, float, float, float]   # model zonasi (x, y, w, h) — karta ulushlarida
     notes: str = ""
+    photo: bool = False             # zonada haqiqiy rasm — bu kartada 3D model chizilmaydi
+
+
+def _put_photo(card: Card, data: bytes, credit: str = "") -> bool:
+    """Mavzuga oid rasmni karta zonasiga (cover-crop) joylaydi, pastida litsenziya muallifi."""
+    from PIL import Image, ImageDraw, ImageOps
+    try:
+        ph = Image.open(io.BytesIO(data))
+        ph.load()
+        ph = ph.convert("RGB")
+    except Exception:  # noqa: BLE001 — buzilgan rasm: model qoladi
+        return False
+    from PIL import ImageStat
+    st = ImageStat.Stat(ph.convert("L").resize((64, 64)))
+    if st.mean[0] < 22 or st.stddev[0] < 12:   # deyarli qora/bir xil rasm (kosmos fon) — model yaxshiroq
+        return False
+    zx, zy, zw, zh = card.zone
+    x0, y0 = int(zx * CW) + 6, int(zy * CH) + 6
+    w, h = int(zw * CW) - 12, int(zh * CH) - 12
+    if w < 200 or h < 150:
+        return False
+    card.img.paste(ImageOps.fit(ph, (w, h), Image.LANCZOS, centering=(0.5, 0.42)), (x0, y0))
+    dr = ImageDraw.Draw(card.img)
+    if credit:
+        f = _glyph_safe(_font("sans", 20), credit)
+        text = cut(credit, 90, sentence=False)
+        tw = dr.textlength(text, font=f)
+        dr.rectangle([x0 + w - tw - 24, y0 + h - 34, x0 + w, y0 + h], fill=(18, 18, 18))
+        dr.text((x0 + w - tw - 12, y0 + h - 30), text, font=f, fill=(225, 225, 225))
+    card.photo = True
+    return True
 
 
 def _panel(img, box, top: RGB, bot: RGB, *, dots: RGB | None = None):
@@ -195,9 +303,9 @@ def card_cover(look: Look, kicker: str, title: str, subtitle: str) -> Card:
     _panel(img, (split, 0, CW, CH), _mix(look.panel, (255, 255, 255), 0.06), _mix(look.panel, (0, 0, 0), 0.25),
            dots=_mix(look.panel, (255, 255, 255), 0.1))
     x, w = 120, split - 220
-    _tracked(dr, (x, 250), (kicker or "TAQDIMOT").upper()[:40], _font("sans_md", 27), look.sub_d, 4)
+    _tracked_fit(dr, (x, 250), (kicker or "TAQDIMOT").upper(), _font("sans_md", 27), look.sub_d, 4, w)
     ft = _fit_title(dr, title, w, 132, 70, 3)
-    y = _block(dr, x, 312, w, title, ft, look.ink_d, lh=1.12, max_lines=3)
+    y = _block(dr, x, 312, w, title, ft, look.ink_d, lh=1.12, max_lines=4)
     y += 46
     dr.line([x, y, x + w * 0.72, y], fill=look.rule_d, width=2)
     _block(dr, x, y + 40, w * 0.9, subtitle, _font("sans", 36), look.sub_d, lh=1.4, max_lines=3)
@@ -210,9 +318,9 @@ def card_columns(look: Look, kicker: str, title: str, cols: list[tuple[str, str]
     dr = ImageDraw.Draw(img)
     _gold_bar(dr, look)
     x, w = 120, CW - 240
-    _tracked(dr, (x, 96), (kicker or "").upper()[:48], _font("sans_md", 25), look.sub_c, 4)
+    _tracked_fit(dr, (x, 96), (kicker or "").upper(), _font("sans_md", 25), look.sub_c, 4, w)
     ft = _fit_title(dr, title, w, 70, 50, 2)
-    y = _block(dr, x, 138, w, title, ft, look.ink_c, lh=1.15, max_lines=2) + 34
+    y = _block(dr, x, 138, w, title, ft, look.ink_c, lh=1.15, max_lines=3) + 34
     dr.line([x, y, x + w, y], fill=look.rule_c, width=2)
     cols = [c for c in cols if (c[0] or c[1])][:4] or [("", "")]
     n = len(cols)
@@ -222,9 +330,9 @@ def card_columns(look: Look, kicker: str, title: str, cols: list[tuple[str, str]
     bottom = y0
     for i, (lab, txt) in enumerate(cols):
         cx = x + i * (cw + gap)
-        _tracked(dr, (cx, y0), (lab or f"{i + 1:02d}").upper()[:28], _font("sans_md", 25), look.sub_c, 3)
+        _tracked_fit(dr, (cx, y0), (lab or f"{i + 1:02d}").upper(), _font("sans_md", 25), look.sub_c, 3, cw)
         bottom = max(bottom, _block(dr, cx, y0 + 50, cw, txt, _font("sans", 32), look.ink_c, lh=1.45,
-                                    max_lines=4 if n >= 3 else 5))
+                                    max_lines=7 if n >= 3 else 8))
     zy = bottom + 44
     zh = CH - 80 - zy
     zone_box = (x, zy, x + w, CH - 80)
@@ -241,9 +349,9 @@ def card_bignum(look: Look, kicker: str, title: str, number: str, caption: str, 
     zx = int(CW * 0.62)
     _panel(img, (zx, 0, CW, CH), _mix(look.dark, look.accent, 0.10), _mix(look.dark, (0, 0, 0), 0.3),
            dots=_mix(look.dark, (255, 255, 255), 0.08))
-    _tracked(dr, (x, 96), (kicker or "").upper()[:40], _font("sans_md", 25), look.sub_d, 4)
+    _tracked_fit(dr, (x, 96), (kicker or "").upper(), _font("sans_md", 25), look.sub_d, 4, zx - x - 120)
     ft = _fit_title(dr, title, zx - x - 120, 70, 48, 2)
-    y = _block(dr, x, 138, zx - x - 120, title, ft, look.ink_d, lh=1.15, max_lines=2) + 56
+    y = _block(dr, x, 138, zx - x - 120, title, ft, look.ink_d, lh=1.15, max_lines=3) + 56
     num = (number or "").strip()[:8] or "—"
     nf = _font("serif", 250)
     while dr.textlength(num, font=nf) > CW * 0.24 and nf.size > 110:
@@ -266,17 +374,17 @@ def card_textimage(look: Look, kicker: str, title: str, paragraph: str, label: s
     x, w = 120, int(CW * 0.48)
     _tracked(dr, (x, 96), (kicker or "").upper()[:40], _font("sans_md", 25), look.sub_c, 4)
     ft = _fit_title(dr, title, w, 70, 48, 2)
-    y = _block(dr, x, 138, w, title, ft, look.ink_c, lh=1.15, max_lines=2) + 52
-    y = _block(dr, x, y, w, paragraph, _font("sans", 32), look.ink_c, lh=1.5, max_lines=5) + 46
+    y = _block(dr, x, 138, w, title, ft, look.ink_c, lh=1.15, max_lines=3) + 52
+    y = _block(dr, x, y, w, paragraph, _font("sans", 32), look.ink_c, lh=1.5, max_lines=7) + 46
     if points:
-        _tracked(dr, (x, y), (label or "ASOSIY NUQTALAR").upper()[:36], _font("sans_md", 25), look.sub_c, 3)
+        _tracked_fit(dr, (x, y), (label or "ASOSIY NUQTALAR").upper(), _font("sans_md", 25), look.sub_c, 3, w)
         y += 52
         bf = _font("sans", 30)
         for i, pt in enumerate(points[:4]):
             if y > CH - 120:
                 break
             dr.rectangle([x, y + 15, x + 14, y + 18], fill=look.accent)
-            y = _block(dr, x + 34, y, w - 34, pt, bf, look.ink_c, lh=1.42, max_lines=2) + 16
+            y = _block(dr, x + 34, y, w - 34, pt, bf, look.ink_c, lh=1.42, max_lines=3) + 16
     zx0, zx1 = int(CW * 0.6), CW - 120
     _panel(img, (zx0, 120, zx1, CH - 120), _mix(look.cream, look.accent, 0.12), _mix(look.cream, look.dark, 0.16),
            dots=_mix(look.cream, look.dark, 0.18))
@@ -292,13 +400,13 @@ def card_references(look: Look, title: str, items: list[str]) -> Card:
     x, w = 120, int(CW * 0.52)
     _tracked(dr, (x, 96), "ADABIYOTLAR", _font("sans_md", 25), look.sub_c, 4)
     ft = _fit_title(dr, title, w, 64, 44, 2)
-    y = _block(dr, x, 138, w, title, ft, look.ink_c, lh=1.15, max_lines=2) + 44
+    y = _block(dr, x, 138, w, title, ft, look.ink_c, lh=1.15, max_lines=3) + 44
     bf, nf = _font("sans", 25), _font("sans_md", 25)
     for i, it in enumerate(items[:6]):
         if y > CH - 110:
             break
         dr.text((x, y), f"{i + 1}.", font=nf, fill=look.accent)
-        y = _block(dr, x + 44, y, w - 44, it.replace("№", "No."), bf, look.ink_c, lh=1.35, max_lines=3) + 14
+        y = _block(dr, x + 44, y, w - 44, it.replace("№", "No."), bf, look.ink_c, lh=1.35, max_lines=4) + 14
     zx0, zx1 = int(CW * 0.64), CW - 120
     _panel(img, (zx0, 120, zx1, CH - 120), _mix(look.cream, look.accent, 0.12), _mix(look.cream, look.dark, 0.16),
            dots=_mix(look.cream, look.dark, 0.18))
@@ -314,13 +422,13 @@ def card_chart(look: Look, kicker: str, title: str, chart: dict) -> Card:
     x, w = 120, int(CW * 0.5)
     _tracked(dr, (x, 96), (kicker or "").upper()[:40], _font("sans_md", 25), look.sub_c, 4)
     ft = _fit_title(dr, title, w, 70, 48, 2)
-    y = _block(dr, x, 138, w, title, ft, look.ink_c, lh=1.15, max_lines=2) + 40
+    y = _block(dr, x, 138, w, title, ft, look.ink_c, lh=1.15, max_lines=3) + 40
     cats = list(chart.get("categories") or [])[:6]
     ser = (chart.get("series") or [{}])[0]
     vals = list(ser.get("values") or [])[:len(cats)]
     unit = str(chart.get("unit") or "")
     if chart.get("title"):
-        _tracked(dr, (x, y), str(chart["title"]).upper()[:44], _font("sans_md", 24), look.sub_c, 3)
+        _tracked_fit(dr, (x, y), str(chart["title"]).upper(), _font("sans_md", 24), look.sub_c, 3, w)
         y += 54
     vmax = max([v for v in vals if isinstance(v, (int, float))] or [1]) or 1
     lab_w = int(w * 0.34)
@@ -331,7 +439,7 @@ def card_chart(look: Look, kicker: str, title: str, chart: dict) -> Card:
     for i, (c, v) in enumerate(zip(cats, vals)):
         yy = y + i * step
         lab = _clip_lines(dr, _wrap(dr, str(c), lf, lab_w - 20), lf, lab_w - 20, 1)[0] if str(c) else ""
-        dr.text((x, yy + step * 0.5 - 18), lab, font=lf, fill=look.ink_c)
+        dr.text((x, yy + step * 0.5 - 18), lab, font=_glyph_safe(lf, lab), fill=look.ink_c)
         bw = max(6, bar_w * (float(v) / vmax))
         bh = min(34, step * 0.5)
         by = yy + step * 0.5 - bh / 2
@@ -341,7 +449,8 @@ def card_chart(look: Look, kicker: str, title: str, chart: dict) -> Card:
         num = f"{v:g}{unit}" if isinstance(v, (int, float)) else str(v)
         dr.text((x + lab_w + bar_w + 22, yy + step * 0.5 - 19), num[:10], font=vf, fill=look.ink_c)
     if chart.get("source"):
-        dr.text((x, CH - 110), ("Manba: " + str(chart["source"]))[:80], font=_font("sans", 24), fill=look.sub_c)
+        src = cut("Manba: " + str(chart["source"]), 80, sentence=False)
+        dr.text((x, CH - 110), src, font=_glyph_safe(_font("sans", 24), src), fill=look.sub_c)
     zx0, zx1 = int(CW * 0.66), CW - 120
     _panel(img, (zx0, 160, zx1, CH - 160), _mix(look.cream, look.accent, 0.12), _mix(look.cream, look.dark, 0.16),
            dots=_mix(look.cream, look.dark, 0.18))
@@ -356,15 +465,16 @@ def card_quote(look: Look, kicker: str, title: str, text: str, author: str) -> C
     zx = int(CW * 0.64)
     _panel(img, (zx, 0, CW, CH), _mix(look.dark, look.accent, 0.10), _mix(look.dark, (0, 0, 0), 0.3),
            dots=_mix(look.dark, (255, 255, 255), 0.08))
-    _tracked(dr, (x, 96), (kicker or "IQTIBOS").upper()[:40], _font("sans_md", 25), look.sub_d, 4)
+    _tracked_fit(dr, (x, 96), (kicker or "IQTIBOS").upper(), _font("sans_md", 25), look.sub_d, 4, zx - x - 120)
     _block(dr, x, 138, zx - x - 120, title, _fit_title(dr, title, zx - x - 120, 60, 44, 2), look.sub_d,
-           lh=1.15, max_lines=2)
+           lh=1.15, max_lines=3)
     dr.text((x - 8, 250), "\u201c", font=_font("serif", 220), fill=look.accent)
     w = zx - x - 140
     ft = _fit_title(dr, text, w, 64, 40, 6)
     y = _block(dr, x, 450, w, text, ft, look.ink_d, lh=1.3, max_lines=6) + 40
     dr.line([x, y, x + 70, y], fill=look.accent, width=4)
-    dr.text((x, y + 28), (author or "")[:70], font=_font("sans_md", 31), fill=look.sub_d)
+    who = cut(author or "", 70, sentence=False)
+    dr.text((x, y + 28), who, font=_glyph_safe(_font("sans_md", 31), who), fill=look.sub_d)
     return Card("quote", img, (zx / CW, 0.08, 1 - zx / CW, 0.84))
 
 
@@ -386,18 +496,22 @@ def card_closing(look: Look, title: str, subtitle: str, items: list[str]) -> Car
     yy = 320
     for i, it in enumerate([t for t in items if t][:4]):
         dr.text((rx, yy), f"{i + 1:02d}", font=_font("serif_sb", 34), fill=look.accent)
-        yy = _block(dr, rx + 74, yy + 2, rw - 74, it, _font("sans", 31), look.ink_c, lh=1.4, max_lines=3) + 34
+        yy = _block(dr, rx + 74, yy + 2, rw - 74, it, _font("sans", 31), look.ink_c, lh=1.4, max_lines=5) + 34
     return Card("closing", img, (zx0 / CW, 0.08, (split - zx0) / CW, 0.84))
 
 
 # ============================================================ deck -> kartalar
-def _label(s: str, n: int = 28) -> str:
-    return (s or "").strip()[:n]
+def _label(s: str, n: int = 40) -> str:
+    return cut(s or "", n, sentence=False)
 
 
-def cards_from_deck(deck: dict, bundle_id: str) -> list[Card]:
+def cards_from_deck(deck: dict, bundle_id: str, images: dict | None = None) -> list[Card]:
+    """deck -> kartalar. images (url -> bayt) berilsa, kontent kartalarining har 3 tasidan 2 tasida zonaga
+    mavzuga oid haqiqiy rasm qo'yiladi; qolganlarida, muqova va yakunda — 3D model."""
     from .pptx_v2 import layout_of, parse
     look = look_of(bundle_id)
+    images = images or {}
+    content_n = 0
     slides = [s for s in (deck.get("slides") or []) if isinstance(s, dict)]
     deck_title = str(deck.get("title") or "")
     total = len(slides)
@@ -411,8 +525,9 @@ def cards_from_deck(deck: dict, bundle_id: str) -> list[Card]:
         if layout == "title" or idx == 0:
             sub = p["subtitle"] or " · ".join(p["agenda"][:3])
             if deck.get("author"):
-                sub = f"Tayyorladi: {str(deck['author'])[:60]}"
-            c = card_cover(look, str(deck.get("subtitle") or deck.get("kicker") or "Taqdimot")[:40], title, sub)
+                sub = f"Tayyorladi: {cut(deck['author'], 60, sentence=False)}"
+            kick = cut(deck.get("subtitle") or deck.get("kicker") or "Taqdimot", 60, sentence=False)
+            c = card_cover(look, kick, title, sub)
         elif raw.get("references"):
             c = card_references(look, title, p["texts"])
         elif layout == "closing":
@@ -449,6 +564,11 @@ def cards_from_deck(deck: dict, bundle_id: str) -> list[Card]:
             texts = p["texts"] or [title]
             c = card_textimage(look, kicker, title, texts[0], "ASOSIY NUQTALAR", texts[1:5])
         c.notes = notes
+        if c.kind in ("columns", "textimage", "bignum", "chart", "quote") and not raw.get("references"):
+            img = next((i for i in p["images"] if images.get(i["url"]) and not i.get("background")), None)
+            if img and content_n % 3 != 2:
+                _put_photo(c, images[img["url"]], img.get("attribution") or img.get("caption") or "")
+            content_n += 1
         out.append(c)
     return out
 
@@ -494,8 +614,12 @@ def pick_model(bundle_id: str, topic: str = "") -> str:
             best, score = m["id"], s
     if best:
         return best
-    mid = _BUNDLE_MODEL.get(bundle_id if bundles.is_known(bundle_id) else DEFAULT_KEY, _DEFAULT_MODEL)
-    return mid if mid in ok else (next(iter(ok)) if ok else "")
+    # Teg topilmadi: dizaynning o'z modeli faqat dizayn shu mavzuga kalit so'z bilan mos kelgan bo'lsa
+    # (masalan «bozor» → kassa). Umumiy (zaxira) dizayn tanlangan bo'lsa — neytral kitob, shaxmat emas
+    # («Quyosh tizimi» → shaxmat taxtasi chiqardi).
+    matched = bundles.is_known(bundle_id) and bundle_id in bundles.scores(topic or "")
+    mid = _BUNDLE_MODEL.get(bundle_id, _DEFAULT_MODEL) if matched else _DEFAULT_MODEL
+    return mid if mid in ok else (_DEFAULT_MODEL if _DEFAULT_MODEL in ok else (next(iter(ok)) if ok else ""))
 
 
 @lru_cache(maxsize=4)
@@ -699,10 +823,18 @@ def _canvas_bg(look: Look, cv: Canvas, title: str, subtitle: str):
         dr.line([xa, yy, xb, yy], fill=look.accent + (200,), width=8)
         dr.ellipse([xa - 14, yy - 14, xa + 14, yy + 14], fill=look.accent)
     lx = (cv.bbox[0] - x0) * k
-    tf = _font("serif", int(0.22 * k))
-    dr.text((lx, (cv.bbox[1] - y0) * k - 0.42 * k), (title or "")[:60], font=tf, fill=(244, 242, 236))
-    _tracked(dr, (lx, (cv.bbox[1] - y0) * k - 0.56 * k), (subtitle or "OSONSLAYD 3D").upper()[:50],
-             _font("sans_md", int(0.05 * k)), _mix(look.accent, (255, 255, 255), 0.2), 6)
+    tf = _glyph_safe(_font("serif", int(0.22 * k)), title or "")
+    max_w = (cv.bbox[2] - cv.bbox[0]) * k
+    head = (title or "").strip()
+    while dr.textlength(head, font=tf) > max_w and tf.size > 0.13 * k:   # butun sarlavha sig'sin
+        tf = _face(tf.path, tf.size - 2)
+    words = head.split()
+    while len(words) > 1 and dr.textlength(" ".join(words), font=tf) > max_w:
+        words.pop()
+    head = " ".join(words).rstrip(" :,;-–—")
+    dr.text((lx, (cv.bbox[1] - y0) * k - 0.42 * k), head, font=tf, fill=(244, 242, 236))
+    _tracked_fit(dr, (lx, (cv.bbox[1] - y0) * k - 0.56 * k), (subtitle or "OSONSLAYD 3D").upper(),
+                 _font("sans_md", int(0.05 * k)), _mix(look.accent, (255, 255, 255), 0.2), 6, max_w)
     return img, (x0, y0, x1, y1)
 
 
@@ -711,7 +843,11 @@ def build_pptx(deck: dict, bundle_id: str, topic: str = "") -> bytes:
     from pptx import Presentation
     from pptx.oxml import parse_xml
     look = look_of(bundle_id)
-    cards = cards_from_deck(deck, bundle_id)
+    try:   # mavzuga oid rasmlar (slides._enrich_images topgan) — 3D'da ham kontent slaydlarida ko'rinsin
+        imgs = pptx_v2._prefetch([s for s in (deck.get("slides") or []) if isinstance(s, dict)])
+    except Exception:  # noqa: BLE001 — rasm ixtiyoriy
+        imgs = {}
+    cards = cards_from_deck(deck, bundle_id, imgs)
     if not cards:
         raise ValueError("bo'sh deck")
     deck_title = str(deck.get("title") or "")
@@ -726,7 +862,13 @@ def build_pptx(deck: dict, bundle_id: str, topic: str = "") -> bytes:
 
     bg_bytes = io.BytesIO()
     bg_img.save(bg_bytes, "JPEG", quality=86)
-    card_bytes = [png(c.img) for c in cards]
+
+    def jpg(img) -> bytes:
+        b = io.BytesIO()
+        img.save(b, "JPEG", quality=88, optimize=True)
+        return b.getvalue()
+
+    card_bytes = [jpg(c.img) if c.photo else png(c.img) for c in cards]   # rasmli karta PNG'da juda og'ir
 
     prs = Presentation()
     prs.slide_width, prs.slide_height = SW, SH
@@ -763,7 +905,7 @@ def build_pptx(deck: dict, bundle_id: str, topic: str = "") -> bytes:
             pic = slide.shapes.add_picture(io.BytesIO(cb), X, Y, Wd, Hd)
             pic.name = f"!!card{k}"
         # 3D model: joriy kartaning zonasi (yoki uy ko'rinishida o'ng tomon)
-        if mid:
+        if mid and not (kind == "card" and cards[j].photo):
             if kind == "card":
                 zx, zy, zw, zh = cards[j].zone
                 zx, zy, zw, zh = zx, zy * ASPECT, zw, zh * ASPECT     # karta ulushi -> slayd-birlik

@@ -29,6 +29,7 @@ from pptx.oxml.ns import nsdecls, qn
 from pptx.util import Emu, Pt
 
 from .images import safe_download_image
+from .textcut import cut
 
 log = logging.getLogger("buyurtma.pptx")
 
@@ -532,7 +533,7 @@ def _picture_alpha(pic, opacity: float) -> None:
 def _s(v, n: int = 400) -> str:
     if isinstance(v, (int, float)) and not isinstance(v, bool):
         return str(v)
-    return v.strip().lstrip("-•* ")[:n] if isinstance(v, str) else ""
+    return cut(v.strip().lstrip("-•* "), n) if isinstance(v, str) else ""   # so'z o'rtasida kesilmaydi
 
 
 def _num(v) -> Optional[float]:
@@ -561,9 +562,9 @@ def parse(slide: dict) -> dict:
                 continue
             big = ((e.get("style") or {}).get("fontSize") or 0) >= 30
             if (e.get("role") == "title" or big) and not p["title"]:
-                p["title"] = text[:300]
+                p["title"] = cut(text, 300)
             elif e.get("role") == "subtitle" and not p["subtitle"]:
-                p["subtitle"] = text[:300]
+                p["subtitle"] = cut(text, 300)
             elif e.get("role") == "agenda":
                 p["agenda"] += [ln for ln in (_s(x, 120) for x in text.split("\n")) if ln][:3]
             else:
@@ -683,6 +684,11 @@ class Canvas:
         para.alignment = align
         if spacing:
             para.line_spacing = spacing
+        # eng uzun so'z quti kengligiga sig'masa — so'z bo'linmasin («konsolidatsi/ya»), shrift kichrayadi
+        longest = max((len(wd) for wd in str(text).split()), default=0)
+        em = EM_BOLD if bold else EM_BODY
+        if longest and longest * size * em > w > 0:
+            size = max(size * 0.6, w / (longest * em))
         run = para.add_run()
         run.text = text
         f = run.font
@@ -788,13 +794,13 @@ def header(c: Canvas, p: dict, index: int, layout: str) -> None:
     if t.header == "rail":
         c.bar(PAD_X - 34, PAD_TOP + 30, 4, H - PAD_TOP - 30 - PAD_BOTTOM - FOOT_H - 10, t.accent)
     if t.header in ("eyebrow", "split"):
-        label = subtitle[:110].upper() if subtitle else f"{index + 1:02d}"
+        label = cut(subtitle, 110).upper() if subtitle else f"{index + 1:02d}"
         c.text(PAD_X, PAD_TOP + 34, BODY_W, 22, label, 14, t.accent, font=SANS if subtitle else MONO, bold=True)
     else:
         c.text(PAD_X, PAD_TOP + 34, 40, 22, f"{index + 1:02d}", 15, t.accent, font=MONO, bold=True)
         c.bar(PAD_X + 40, PAD_TOP + 45, 28, 2, _mix(t.bg, t.accent, 0.6))
         if subtitle:
-            c.text(PAD_X + 80, PAD_TOP + 34, 900, 22, subtitle[:110], 15, t.muted)
+            c.text(PAD_X + 80, PAD_TOP + 34, 900, 22, cut(subtitle, 110), 15, t.muted)
     size = 36 if len(p["title"]) > 60 else 44
     c.text(PAD_X, PAD_TOP + 62, BODY_W, HEAD_H - 62, p["title"], size, t.fg, font=DISPLAY, bold=True, anchor=MSO_ANCHOR.BOTTOM, spacing=1.0)
     if t.ink != "none":  # the marker underline of the hand-drawn templates
@@ -802,7 +808,7 @@ def header(c: Canvas, p: dict, index: int, layout: str) -> None:
 
 
 def footer(c: Canvas, index: int, total: int, deck_title: str) -> None:
-    c.text(PAD_X, FOOT_Y + 6, 800, 20, deck_title[:120], 13, c.t.muted)
+    c.text(PAD_X, FOOT_Y + 6, 800, 20, cut(deck_title, 120), 13, c.t.muted)
     c.text(W - PAD_X - 200, FOOT_Y + 6, 200, 20, f"{index + 1:02d} / {total:02d}", 13, c.t.muted, font=MONO, align=PP_ALIGN.RIGHT)
 
 
@@ -1201,7 +1207,7 @@ def image_with_notes(c: Canvas, p: dict) -> None:
         cap = img["caption"] or ""
         if img["attribution"]:
             cap = (cap + " · " if cap else "") + img["attribution"] + (f", {img['license']}" if img["license"] else "")
-        c.text(PAD_X, BODY_Y + BODY_H - 18, iw, 18, cap[:150], 11, c.t.muted, italic=True)
+        c.text(PAD_X, BODY_Y + BODY_H - 18, iw, 18, cut(cap, 150), 11, c.t.muted, italic=True)
         side_notes(c, p, PAD_X + iw + 44, BODY_Y, BODY_W - iw - 44, BODY_H, 3)
     elif p["cards"]:
         cards_grid(c, p["cards"])
@@ -1366,7 +1372,7 @@ def hero_slide(c: Canvas, p: dict) -> bool:
     _agenda(c, p["agenda"], 600, "FFFFFF", "D9D9D9", step=280)
     if img["attribution"]:
         note = img["attribution"] + (f" · {img['license']}" if img["license"] else "")
-        c.text(W - 520, H - 30, 500, 18, note[:120], 11, "BFBFBF", align=PP_ALIGN.RIGHT)
+        c.text(W - 520, H - 30, 500, 18, cut(note, 120), 11, "BFBFBF", align=PP_ALIGN.RIGHT)
     return True
 
 
@@ -1467,7 +1473,7 @@ def side_picture(c: Canvas, img: dict, x: float, w: float) -> bool:
     if not c.picture(img["url"], x, BODY_Y, w, ph, cover=True):
         return False
     if cap:
-        c.text(x, BODY_Y + ph + 4, w, 18, cap[:110], 10, c.t.muted, italic=True)
+        c.text(x, BODY_Y + ph + 4, w, 18, cut(cap, 110), 10, c.t.muted, italic=True)
     return True
 
 

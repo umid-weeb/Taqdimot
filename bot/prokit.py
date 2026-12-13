@@ -38,6 +38,7 @@ from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.util import Pt
 
 from . import pptx_v2 as v
+from .textcut import cut
 from .pptx_v2 import (BODY_W, BODY_Y, DISPLAY, EM_BOLD, EM_BODY, FOOT_Y, H, PAD_TOP, PAD_X, W, Canvas,
                       _est_lines, _mix, fit, text_h)
 
@@ -77,7 +78,7 @@ def _vline(c: Canvas, x: float, y1: float, y2: float, color: str) -> None:
 def _sources(p: dict) -> str:
     src = [s["source"] for s in p["stats"] if s.get("source")] + [ch["source"] for ch in p["charts"] if ch.get("source")]
     src = list(dict.fromkeys(src))
-    return ", ".join(src)[:150]
+    return cut(", ".join(src), 150, sentence=False)
 
 
 def _thanks(c: Canvas) -> tuple[str, str]:
@@ -174,7 +175,7 @@ class Consulting(Kit):
         t = c.t
         y = PAD_TOP + 4
         if p["subtitle"]:
-            c.text(PAD_X, y, BODY_W - 120, 22, p["subtitle"][:110], 15, t.accent, bold=True)
+            c.text(PAD_X, y, BODY_W - 120, 22, cut(p["subtitle"], 110), 15, t.accent, bold=True)
         size = _title_size(p["title"], BODY_W, 34, 26)
         lines = min(2, _est_lines(p["title"], BODY_W, size, EM_BOLD))
         th = lines * size * 1.12
@@ -188,7 +189,7 @@ class Consulting(Kit):
         t = c.t
         c.bar(PAD_X, FOOT_Y - 2, BODY_W, 1, t.border)
         src = _sources(p)
-        note = f"{c.l['source']}: {src}" if src else deck_title[:120]
+        note = f"{c.l['source']}: {src}" if src else cut(deck_title, 120)
         c.text(PAD_X, FOOT_Y + 6, BODY_W - 120, 20, note, 12, t.muted)
         c.text(W - PAD_X - 100, FOOT_Y + 4, 100, 22, str(idx + 1), 14, t.fg, bold=True, align=PP_ALIGN.RIGHT)
 
@@ -380,7 +381,7 @@ class Editorial(Kit):
         c.bar(PAD_X, PAD_TOP, BODY_W, 2, t.fg)
         c.text(W - PAD_X - 80, PAD_TOP + 10, 80, 24, f"{idx + 1:02d}", 17, t.accent, font=DISPLAY, align=PP_ALIGN.RIGHT)
         if p["subtitle"]:
-            c.text(PAD_X, PAD_TOP + 10, BODY_W - 120, 24, p["subtitle"][:110], 16, t.muted, font=DISPLAY, italic=True)
+            c.text(PAD_X, PAD_TOP + 10, BODY_W - 120, 24, cut(p["subtitle"], 110), 16, t.muted, font=DISPLAY, italic=True)
         size = _title_size(p["title"], BODY_W, 42, 30, em=0.5)
         lines = min(2, _est_lines(p["title"], BODY_W, size, 0.5))
         th = lines * size * 1.1
@@ -390,7 +391,7 @@ class Editorial(Kit):
     def footer(self, c, p, idx, total, deck_title):
         t = c.t
         c.bar(PAD_X, FOOT_Y - 2, BODY_W, 1, t.border)
-        c.text(PAD_X, FOOT_Y + 6, BODY_W - 140, 20, deck_title[:120], 13, t.muted, font=DISPLAY, italic=True)
+        c.text(PAD_X, FOOT_Y + 6, BODY_W - 140, 20, cut(deck_title, 120), 13, t.muted, font=DISPLAY, italic=True)
         c.text(W - PAD_X - 120, FOOT_Y + 6, 120, 20, f"{idx + 1} / {total}", 13, t.muted, font=DISPLAY,
                align=PP_ALIGN.RIGHT)
 
@@ -582,7 +583,7 @@ class Lab(Kit):
 
     def header(self, c, p, idx):
         t = c.t
-        label = f"// {idx + 1:02d}" + (f"   {p['subtitle'][:90]}" if p["subtitle"] else "")
+        label = f"// {idx + 1:02d}" + (f"   {cut(p['subtitle'], 90)}" if p["subtitle"] else "")
         c.text(PAD_X, PAD_TOP + 6, BODY_W, 22, label, 15, t.accent, bold=True)
         size = _title_size(p["title"], BODY_W, 38, 28)
         lines = min(2, _est_lines(p["title"], BODY_W, size, EM_BOLD))
@@ -592,7 +593,7 @@ class Lab(Kit):
 
     def footer(self, c, p, idx, total, deck_title):
         t = c.t
-        c.text(PAD_X, FOOT_Y + 6, BODY_W - 160, 20, deck_title[:120], 12, t.muted)
+        c.text(PAD_X, FOOT_Y + 6, BODY_W - 160, 20, cut(deck_title, 120), 12, t.muted)
         c.text(W - PAD_X - 160, FOOT_Y + 6, 160, 20, f"[{idx + 1:02d}/{total:02d}]", 13, t.accent, bold=True,
                align=PP_ALIGN.RIGHT)
 
@@ -803,7 +804,7 @@ class Swiss(Kit):
         c.text(W - PAD_X - 160, PAD_TOP - 8, 160, 64, f"{idx + 1:02d}", 52, t.accent, font=DISPLAY, bold=True,
                align=PP_ALIGN.RIGHT)
         if p["subtitle"]:
-            c.text(PAD_X + 120, PAD_TOP - 6, BODY_W - 320, 24, p["subtitle"][:90], 15, t.muted, bold=True)
+            c.text(PAD_X + 120, PAD_TOP - 6, BODY_W - 320, 24, cut(p["subtitle"], 90), 15, t.muted, bold=True)
         tw = BODY_W - 180
         size = _title_size(p["title"], tw, 40, 28)
         lines = min(2, _est_lines(p["title"], tw, size, EM_BOLD))
@@ -815,7 +816,7 @@ class Swiss(Kit):
         t = c.t
         c.bar(PAD_X, FOOT_Y - 4, BODY_W, 2, t.fg)
         src = _sources(p)
-        note = f"{c.l['source']}: {src}" if src else deck_title[:120]
+        note = f"{c.l['source']}: {src}" if src else cut(deck_title, 120)
         c.text(PAD_X, FOOT_Y + 6, BODY_W - 140, 20, note, 12, t.fg, bold=True)
         c.text(W - PAD_X - 120, FOOT_Y + 6, 120, 20, f"{idx + 1}/{total}", 12, t.fg, bold=True, align=PP_ALIGN.RIGHT)
 
@@ -992,7 +993,7 @@ class Journal(Kit):
         c.bar(PAD_X, PAD_TOP, BODY_W, 1, t.fg)
         c.bar(PAD_X, PAD_TOP + 4, BODY_W, 1, t.fg)
         if p["subtitle"]:
-            c.text(PAD_X, PAD_TOP + 14, BODY_W, 22, p["subtitle"][:120], 15, t.muted, font=DISPLAY, italic=True)
+            c.text(PAD_X, PAD_TOP + 14, BODY_W, 22, cut(p["subtitle"], 120), 15, t.muted, font=DISPLAY, italic=True)
         tw = BODY_W - 70
         size = _title_size(p["title"], tw, 36, 26, em=0.52)
         lines = min(2, _est_lines(p["title"], tw, size, 0.52))
@@ -1005,7 +1006,7 @@ class Journal(Kit):
         t = c.t
         c.bar(PAD_X, FOOT_Y - 2, BODY_W, 1, t.border)
         src = _sources(p)
-        note = f"{c.l['source']}: {src}" if src else deck_title[:120]
+        note = f"{c.l['source']}: {src}" if src else cut(deck_title, 120)
         c.text(PAD_X, FOOT_Y + 6, BODY_W - 120, 20, note, 12, t.muted, font=DISPLAY, italic=True)
         c.text(W - PAD_X - 100, FOOT_Y + 5, 100, 20, str(idx + 1), 13, t.accent, font=DISPLAY, bold=True,
                align=PP_ALIGN.RIGHT)
@@ -1192,7 +1193,7 @@ class Museum(Kit):
         t = c.t
         c.text(PAD_X, PAD_TOP - 16, BODY_W, 24, _roman(idx), 16, t.accent, font=DISPLAY, align=PP_ALIGN.CENTER)
         if p["subtitle"]:
-            c.text(PAD_X + 80, PAD_TOP + 8, BODY_W - 160, 22, p["subtitle"][:110], 15, t.muted, font=DISPLAY,
+            c.text(PAD_X + 80, PAD_TOP + 8, BODY_W - 160, 22, cut(p["subtitle"], 110), 15, t.muted, font=DISPLAY,
                    italic=True, align=PP_ALIGN.CENTER)
         tw = BODY_W - 160
         size = _title_size(p["title"], tw, 38, 26, em=0.5)
@@ -1204,7 +1205,7 @@ class Museum(Kit):
 
     def footer(self, c, p, idx, total, deck_title):
         t = c.t
-        c.text(PAD_X, FOOT_Y + 6, 420, 20, deck_title[:70], 12, t.muted, font=DISPLAY, italic=True)
+        c.text(PAD_X, FOOT_Y + 6, 420, 20, cut(deck_title, 70), 12, t.muted, font=DISPLAY, italic=True)
         c.bar(W / 2 - 50, FOOT_Y + 16, 30, 1, t.border)
         c.bar(W / 2 + 20, FOOT_Y + 16, 30, 1, t.border)
         c.text(W / 2 - 20, FOOT_Y + 5, 40, 22, str(idx + 1), 13, t.accent, font=DISPLAY, align=PP_ALIGN.CENTER)
@@ -1380,7 +1381,7 @@ class Organic(Kit):
 
     def header(self, c, p, idx):
         t = c.t
-        label = p["subtitle"][:60] if p["subtitle"] else f"{idx + 1:02d}"
+        label = cut(p["subtitle"], 60) if p["subtitle"] else f"{idx + 1:02d}"
         pw = min(BODY_W * 0.6, 44 + len(label) * 8.6)
         self._soft(c, PAD_X, PAD_TOP - 4, pw, 32, t.accent_soft, radius=16)
         c.text(PAD_X, PAD_TOP - 4, pw, 32, label, 14, t.accent, bold=True, align=PP_ALIGN.CENTER,
@@ -1394,7 +1395,7 @@ class Organic(Kit):
     def footer(self, c, p, idx, total, deck_title):
         t = c.t
         c.rect(PAD_X, FOOT_Y + 11, 10, 10, t.accent, None, shape=MSO_SHAPE.OVAL)
-        c.text(PAD_X + 22, FOOT_Y + 6, BODY_W - 160, 20, deck_title[:120], 12, t.muted)
+        c.text(PAD_X + 22, FOOT_Y + 6, BODY_W - 160, 20, cut(deck_title, 120), 12, t.muted)
         c.text(W - PAD_X - 120, FOOT_Y + 6, 120, 20, f"{idx + 1} / {total}", 12, t.muted, align=PP_ALIGN.RIGHT)
 
     def _badge(self, c, x, y, d, label, size=17):
@@ -1569,7 +1570,7 @@ class Cinematic(Kit):
         c.text(PAD_X, PAD_TOP + 2, 60, 22, f"{idx + 1:02d}", 15, t.accent, bold=True)
         c.bar(PAD_X + 44, PAD_TOP + 12, 40, 2, t.accent)
         if p["subtitle"]:
-            c.text(PAD_X + 100, PAD_TOP + 2, BODY_W - 100, 22, p["subtitle"][:100], 15, t.muted)
+            c.text(PAD_X + 100, PAD_TOP + 2, BODY_W - 100, 22, cut(p["subtitle"], 100), 15, t.muted)
         size = _title_size(p["title"], BODY_W, 44, 30)
         lines = min(2, _est_lines(p["title"], BODY_W, size, EM_BOLD))
         th = lines * size * 1.05
@@ -1581,7 +1582,7 @@ class Cinematic(Kit):
         band = _mix(t.bg, "000000", 0.6)
         c.bar(0, 0, W, 24, band)
         c.bar(0, H - 24, W, 24, band)
-        c.text(PAD_X, FOOT_Y + 6, BODY_W - 160, 20, deck_title[:120], 12, t.muted)
+        c.text(PAD_X, FOOT_Y + 6, BODY_W - 160, 20, cut(deck_title, 120), 12, t.muted)
         c.text(W - PAD_X - 160, FOOT_Y + 6, 160, 20, f"{idx + 1:02d} / {total:02d}", 12, t.muted,
                align=PP_ALIGN.RIGHT)
 

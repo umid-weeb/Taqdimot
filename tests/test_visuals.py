@@ -109,7 +109,8 @@ def test_enrichment_puts_a_distinct_photo_on_every_content_slide(monkeypatch):
 def test_enrichment_falls_back_to_topic_pool_and_never_raw_uzbek(monkeypatch):
     def fake_search(q, *, limit=1, **k):
         if q == "Digital economy":                       # faqat umumiy mavzu hovuzi natija beradi
-            return [{"url": f"https://upload.wikimedia.org/p{n}.jpg", "caption": "", "attribution": "", "license": ""}
+            return [{"url": f"https://upload.wikimedia.org/p{n}.jpg", "caption": f"Digital economy {n}",
+                     "attribution": "", "license": ""}
                     for n in range(limit)]
         return []
     monkeypatch.setattr(images, "search_photos", fake_search)
