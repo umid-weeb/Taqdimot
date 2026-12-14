@@ -756,6 +756,7 @@ async def _run_generation(tg: Telegram, chat_id: str, st: dict) -> None:
         refs_lines = await slides.reference_lines(topic, deck.get("topic_en", ""), lang,
                                                   user_file=st.get("src_name", ""))
         slides.insert_references(deck, refs_lines, lang)
+        slides.insert_outline(deck, lang)       # 2-slayd «Reja» — OTM taqdimoti talabi
         if st.get("author"):
             deck["author"] = st["author"]
         await progress("Fayl yig'ilyapti…")

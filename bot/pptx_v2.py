@@ -915,6 +915,31 @@ def bullets(c: Canvas, items: List[str], x=PAD_X, y=BODY_Y, w=BODY_W, h=BODY_H, 
         c.text(x + 48, oy + i * slot, w - 48, slot - 6, item, size, c.t.fg, spacing=1.1)
 
 
+def outline_list(c: Canvas, items: List[str], x=PAD_X, y=BODY_Y, w=BODY_W, h=BODY_H) -> None:
+    """«Reja» slaydi: raqamlangan bo'limlar ro'yxati, qatorlar orasida ingichka chiziq. Oltitagacha
+    band — bitta ustun, ko'p bo'lsa ikki ustun; shrift hamma band sig'adigan eng katta o'lchamda."""
+    lst = [i for i in items if i][:18]
+    n = len(lst)
+    if not n:
+        return
+    cols = 1 if n <= 6 else 2
+    rows = (n + cols - 1) // cols
+    gap = 48
+    cw = (w - gap * (cols - 1)) / cols
+    slot = min(h / rows, 78)
+    num_w = 64 if cols == 1 else 52
+    size = fit(lst, cw - num_w, slot - 14, 28 if cols == 1 else 22, 14, spacing=1.05)
+    oy = y + (h - slot * rows) / 2
+    for i, item in enumerate(lst):
+        col, row = divmod(i, rows)
+        ix, iy = x + col * (cw + gap), oy + row * slot
+        c.text(ix, iy, num_w, slot, f"{i + 1:02d}", size, c.t.accent, font=MONO, bold=True, anchor=MSO_ANCHOR.MIDDLE)
+        c.text(ix + num_w, iy, cw - num_w, slot, item, size, c.t.fg, font=DISPLAY, anchor=MSO_ANCHOR.MIDDLE,
+               spacing=1.05)
+        if row < rows - 1:
+            c.bar(ix, iy + slot - 1, cw, 1, c.t.border)
+
+
 def chart_block(c: Canvas, ch: dict, x, y, w, h) -> None:
     t = c.t
     top = y
@@ -1611,7 +1636,7 @@ def _closing_author(c: "Canvas", name: str, language: str) -> None:
 
 def _wants_visual(raw: dict, layout: str, last: bool) -> bool:
     """Kontent slaydmi (mos rasm bo'lsa qo'yiladi): muqova, oxirgi xulosa va adabiyotlar emas."""
-    if raw.get("references") or layout in ("title", "hero_image"):
+    if raw.get("references") or raw.get("outline") or layout in ("title", "hero_image"):
         return False
     return not (layout == "closing" and last)
 
@@ -1652,6 +1677,8 @@ def build(deck: dict, palette: Dict[str, str], language: str = "uz", display_fon
             except Exception as exc:  # noqa: BLE001 — an unreadable drawing: the slide is laid out as usual
                 log.info("pptx picture slide %d skipped: %s", idx + 1, exc)
         p = parse(raw)
+        if raw.get("outline"):
+            p = {**p, "outline": True}                     # «Reja» slaydi: kit ham, klassik ham ro'yxat chizadi
         layout = layout_of(str(raw.get("layout") or ""), p, idx, total)
         last = idx == total - 1
         if _wants_visual(raw, layout, last) and not threed and not (_dense(p) and layout != "image_showcase"):
@@ -1685,7 +1712,7 @@ def build(deck: dict, palette: Dict[str, str], language: str = "uz", display_fon
                 log.info("pptx bold cover %d fallback: %s", idx + 1, exc)
         # 3D tarif: og'ir kontent slaydlari to'liq 3D sahna bo'lib pishiriladi (alohida bot/threed.py).
         # Qo'llab-quvvatlanmaydigan layoutlar (jadval/grafik/...) uchun None qaytadi — native render.
-        if threed and bundle_id and layout not in ("title",):
+        if threed and bundle_id and layout not in ("title",) and not raw.get("outline"):
             try:
                 from . import threed as _t3
                 png = _t3.slide_png(bundle_id, layout, p, idx, total, deck_title)
@@ -1732,6 +1759,10 @@ def build(deck: dict, palette: Dict[str, str], language: str = "uz", display_fon
                            20, theme.fg, bold=True, align=PP_ALIGN.RIGHT)
             elif layout == "closing":
                 closing_slide(c, p, last=idx == total - 1)
+            elif p.get("outline"):
+                header(c, p, idx, layout)
+                outline_list(c, p["texts"])
+                footer(c, idx, total, deck_title)
             elif layout == "quote":
                 quote_slide(c, p)
                 footer(c, idx, total, deck_title)

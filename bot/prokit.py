@@ -140,6 +140,11 @@ class Kit:
         """Slaydni to'liq chizadi (True) yoki muqova kabi kitga tegishli bo'lmasa False."""
         if layout in ("title", "hero_image"):
             return False
+        if p.get("outline"):                                # «Reja»: kitning sarlavhasi va pastki qismi bilan
+            self.header(c, p, idx)
+            v.outline_list(c, p["texts"])
+            self.footer(c, p, idx, total, deck_title)
+            return True
         if layout == "quote" and p["quote"]:
             if self.quote(c, p, idx, total, deck_title):
                 return True

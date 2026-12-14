@@ -413,6 +413,38 @@ def card_references(look: Look, title: str, items: list[str]) -> Card:
     return Card("textimage", img, (zx0 / CW, 120 / CH, (zx1 - zx0) / CW, (CH - 240) / CH))
 
 
+def card_outline(look: Look, title: str, items: list[str]) -> Card:
+    """«Reja»: raqamlangan bo'limlar (oltitadan ko'p bo'lsa ikki ustun); o'ngda model zonasi."""
+    from PIL import Image, ImageDraw
+    img = Image.new("RGB", (CW, CH), look.cream)
+    dr = ImageDraw.Draw(img)
+    _gold_bar(dr, look)
+    x, w = 120, int(CW * 0.52)
+    ft = _fit_title(dr, title, w, 72, 48, 1)
+    top = _block(dr, x, 110, w, title, ft, look.ink_c, lh=1.1, max_lines=1) + 56
+    lst = [i for i in items if i][:18]
+    cols = 1 if len(lst) <= 8 else 2
+    rows = max(1, (len(lst) + cols - 1) // cols)
+    gap = 40
+    cw = (w - gap * (cols - 1)) // cols
+    bottom = CH - 110
+    slot = min((bottom - top) / rows, 110)
+    size = 30 if cols == 1 else 24
+    bf, nf = _font("serif", size), _font("sans_md", size)
+    for i, it in enumerate(lst):
+        col, row = divmod(i, rows)
+        ix, iy = x + col * (cw + gap), int(top + row * slot)
+        dr.text((ix, iy), f"{i + 1:02d}", font=nf, fill=look.accent)
+        _block(dr, ix + int(size * 1.9), iy, cw - int(size * 1.9), it, bf, look.ink_c, lh=1.2, max_lines=2)
+        if row < rows - 1:
+            ly = int(iy + slot - 14)
+            dr.line([ix, ly, ix + cw, ly], fill=_mix(look.cream, look.dark, 0.18), width=1)
+    zx0, zx1 = int(CW * 0.64), CW - 120
+    _panel(img, (zx0, 120, zx1, CH - 120), _mix(look.cream, look.accent, 0.12), _mix(look.cream, look.dark, 0.16),
+           dots=_mix(look.cream, look.dark, 0.18))
+    return Card("outline", img, (zx0 / CW, 120 / CH, (zx1 - zx0) / CW, (CH - 240) / CH))
+
+
 def card_chart(look: Look, kicker: str, title: str, chart: dict) -> Card:
     """Gorizontal ustunli diagramma (birinchi seriya) + o'ngda model zonasi."""
     from PIL import Image, ImageDraw
@@ -528,6 +560,8 @@ def cards_from_deck(deck: dict, bundle_id: str, images: dict | None = None) -> l
                 sub = f"Tayyorladi: {cut(deck['author'], 60, sentence=False)}"
             kick = cut(deck.get("subtitle") or deck.get("kicker") or "Taqdimot", 60, sentence=False)
             c = card_cover(look, kick, title, sub)
+        elif raw.get("outline"):
+            c = card_outline(look, title, p["texts"])
         elif raw.get("references"):
             c = card_references(look, title, p["texts"])
         elif layout == "closing":

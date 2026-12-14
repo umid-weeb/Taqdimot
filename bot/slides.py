@@ -696,3 +696,32 @@ def insert_references(deck: dict, lines: list[str], lang: str = "uz") -> None:
                         {"type": "text", "role": "body", "text": "\n".join(textcut.cut(x, 300, sentence=False) for x in lines[:MAX_REFS])}]}
     pos = len(slides_) - 1 if (len(slides_) > 1 and slides_[-1].get("layout") == "closing") else len(slides_)
     slides_.insert(pos, ref)
+
+
+# --------------------------- reja (taqdimot rejasi) ---------------------------
+OUTLINE_HEADING = {"uz": "Reja", "ru": "План", "en": "Outline"}
+OUTLINE_ITEM_CHARS = 90
+MAX_OUTLINE_ITEMS = 18
+
+
+def insert_outline(deck: dict, lang: str = "uz") -> None:
+    """«Reja» slaydini muqovadan keyin (2-slayd) qo'yadi: bandlar — taqdimotdagi slaydlarning o'z
+    sarlavhalari (muqova, «Rahmat» va adabiyotlar kirmaydi), shuning uchun reja slaydlarga doim mos.
+    Buyurtma qilingan slaydlar soniga qo'shimcha; ikki bo'limdan kam bo'lsa yoki takror chaqirilsa
+    hech narsa qo'shilmaydi."""
+    slides_ = deck.get("slides") or []
+    if not slides_ or any(sl.get("outline") for sl in slides_):
+        return
+    items = []
+    for sl in slides_[1:]:
+        if sl.get("references"):
+            continue
+        head = _slide_title(sl).strip()
+        if head and not _THANKS_TITLE.match(head):
+            items.append(textcut.cut(head, OUTLINE_ITEM_CHARS, sentence=False))
+    if len(items) < 2:
+        return
+    heading = OUTLINE_HEADING.get(lang, OUTLINE_HEADING["uz"])
+    slides_.insert(1, {"layout": "bento_cards", "outline": True,
+                       "elements": [{"type": "text", "role": "title", "text": heading},
+                                    {"type": "text", "role": "body", "text": "\n".join(items[:MAX_OUTLINE_ITEMS])}]})

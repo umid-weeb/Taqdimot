@@ -156,6 +156,8 @@ def test_slides_topic_flow_end_to_end(monkeypatch):
         ref = [s for s in deck["slides"] if s.get("references")]
         assert ref and "Raqamli iqtisodiyot asoslari" in ref[0]["elements"][1]["text"]
         assert deck["slides"][-1]["layout"] == "closing"      # adabiyotlar yakuniy slayddan oldin
+        assert deck["slides"][1].get("outline")               # 2-slayd — «Reja»
+        assert deck["slides"][1]["elements"][0]["text"] == "Reja"
         assert await balance("2001") == 2000
         note = [t for t in tg.texts(ADMIN) if "Yangi ish" in t]
         assert note and "Raqamli iqtisodiyot" in note[0] and "3 000" in note[0] and "Isroilov" in note[0]
