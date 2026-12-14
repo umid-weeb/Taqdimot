@@ -21,6 +21,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from . import bundles, config
+from .textcut import cut
 
 log = logging.getLogger("buyurtma.designs")
 
@@ -219,7 +220,8 @@ def _title(dr, pal, text, x, y, w, start, color, *, lh=0.94, maxlines=3, min_siz
 
 
 def _kicker(dr, text, x, y, color, size=14):
-    dr.text((x * SC, y * SC), (text or "").upper()[:40], font=_mono(size * SC), fill=color + (255,))
+    # so'z o'rtasidan kesilmaydi («…KURS ISHI HIMOYAS» bo'lmasin)
+    dr.text((x * SC, y * SC), cut((text or "").upper(), 40, sentence=False), font=_mono(size * SC), fill=color + (255,))
 
 
 def _plan() -> list[str]:
@@ -477,7 +479,7 @@ def _editorial(dr, base, pal, title, subtitle, agenda, lab):
     for i, it in enumerate((agenda or _plan())[:3]):
         yy = H - 150 + i * 36
         dr.text((PAD * SC, yy * SC), f"{i + 1:02d}", font=nf, fill=pal.accent + (255,))
-        dr.text(((PAD + 34) * SC, yy * SC), (it or "")[:40], font=yf, fill=pal.fg + (255,))
+        dr.text(((PAD + 34) * SC, yy * SC), cut(it or "", 40, sentence=False), font=yf, fill=pal.fg + (255,))
 
 
 def _field_split(dr, base, pal, title, subtitle, agenda, lab):
@@ -528,7 +530,7 @@ def _monument(dr, base, pal, title, subtitle, agenda, lab):
         dr.text(((W / 2) * SC - tw / 2, y * SC), ln, font=f, fill=pal.fg + (255,))
         y += asc * 0.98
     sf = _sans(17 * SC)
-    sub = (subtitle or "")[:48]
+    sub = cut(subtitle or "", 48, sentence=False)
     tw = dr.textlength(sub, font=sf)
     dr.text(((W / 2) * SC - tw / 2, (y + 10) * SC), sub, font=sf, fill=pal.muted + (255,))
     _kicker(dr, lab["mono_tag"], W / 2 - 40, H * 0.68, pal.accent, size=12)
@@ -637,8 +639,9 @@ def cover_png(key: str, title: str, subtitle: str = "", agenda=None, total: int 
            "count": f"01 / {n:02d}" if n else "01",
            "badge_num": f"{n:02d}" if n else "01",
            "badge_txt": "SLAYD",
-           "foot": (subtitle or "OsonSlayd")[:48],
-           "mono_tag": (subtitle or "")[:28]}
+           # pastki satr kichik sarlavhani takrorlamaydi (u yuqorida kicker sifatida bor)
+           "foot": f"Taqdimot · {n} slayd" if n else "Taqdimot",
+           "mono_tag": "Taqdimot"}
     buf = io.BytesIO()
     token = _HERO.set(image)
     try:
@@ -690,3 +693,16 @@ def preview_bytes(key: str) -> bytes | None:
         return preview_path(key).read_bytes()
     except OSError:
         return None
+
+
+_ASSET_PREVIEWS = Path(__file__).resolve().parent / "assets" / "previews"
+
+
+def strip_bytes(key: str) -> bytes | None:
+    """Tanlash oynasidagi namuna: haqiqiy fayldan muqova + 3 ichki slayd (tools/deck_review/oddiy_previews.py,
+    Keynote'da oldindan chizilgan). Lenta yo'q bo'lsa — eski sintetik muqova."""
+    bid = key if bundles.is_known(key) else DEFAULT_KEY
+    try:
+        return (_ASSET_PREVIEWS / f"oddiy-{bid}.jpg").read_bytes()
+    except OSError:
+        return preview_bytes(bid)

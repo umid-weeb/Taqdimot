@@ -7,7 +7,7 @@ import os
 import re
 import time
 
-from bot import (admin, ai, artdirect, author, bundles, config, db as dbm, designs, docs, events, infografika,
+from bot import (admin, ai, artdirect, author, bundles, config, db as dbm, designs, docs, events, gallery, infografika,
                  krosvord, menu, menusync, partner, payments, pptx_build, pricing, quiz, settings, slides, source, titul, works)
 from bot.tg import Telegram
 
@@ -278,8 +278,13 @@ async def _on_message(tg: Telegram, db, msg: dict) -> None:
 
     # past baho izohi («Nima yoqmadi?»)
     if chat_type == "private" and chat_id in works.FEEDBACK and text and not _is_nav(text):
-        await works.on_feedback(tg, db, chat_id, text)
-        return
+        # boshqa kiritma kutilayotgan bo'lsa (to'lov, buyurtma, titul…) — matn o'shanga tegishli, izoh emas
+        if (chat_id in payments.PAY or FLOW.get(chat_id) or JOB.get(chat_id) or UPLOAD.get(chat_id)
+                or TGEN.get(chat_id) or admin.PENDING.get(chat_id)):
+            works.FEEDBACK.pop(chat_id, None)
+        else:
+            await works.on_feedback(tg, db, chat_id, text)
+            return
 
     # balansni to'ldirish: summa yoki chek (rasm / PDF)
     if chat_type == "private" and chat_id in payments.PAY and await payments.on_message(tg, db, chat_id, msg):
@@ -429,18 +434,70 @@ async def _send_design_choice(tg: Telegram, chat_id: str, label: str) -> None:
                           reply_markup=_DESIGN_CHOICE_KB)
 
 
-def _design_keyboard(idx: int) -> dict:
+def _design_keyboard(idx: int, grid: bool = True) -> dict:
     total = designs.count()
     key = designs.keys()[idx]
     m = designs.meta(key)
-    return {"inline_keyboard": [
+    rows = [
         [{"text": "◀️", "callback_data": f"dz:p:{idx}"},
          {"text": f"{idx + 1}/{total}", "callback_data": "dz:x"},
          {"text": "▶️", "callback_data": f"dz:n:{idx}"}],
         [{"text": f"✅ Shu dizayn: {m['name']}", "callback_data": f"dz:ok:{idx}"}],
         [{"text": "✨ Avtomatik", "callback_data": "dz:mode:auto"},
          {"text": "⬅️ Ortga", "callback_data": "dz:back"}],
-    ]}
+    ]
+    if grid:
+        rows.insert(2, [{"text": "🔲 Barcha dizaynlar", "callback_data": f"dz:g:{idx // gallery.PER_PAGE}"}])
+    return {"inline_keyboard": rows}
+
+
+def _gallery_total(chat_id: str) -> int:
+    return len(artdirect.DIRECTIONS) if _is_pro(chat_id) else designs.count()
+
+
+def _gallery_keyboard(chat_id: str, page: int) -> dict:
+    total = _gallery_total(chat_id)
+    npages = gallery.pages(total)
+    first = page * gallery.PER_PAGE
+    nums = [{"text": str(i + 1), "callback_data": f"dz:v:{i}"}
+            for i in range(first, min(first + gallery.PER_PAGE, total))]
+    rows = [nums[i:i + 5] for i in range(0, len(nums), 5)]
+    if npages > 1:
+        rows.append([{"text": "◀️", "callback_data": f"dz:g:{(page - 1) % npages}"},
+                     {"text": f"{page + 1}/{npages}", "callback_data": "dz:x"},
+                     {"text": "▶️", "callback_data": f"dz:g:{(page + 1) % npages}"}])
+    rows.append([{"text": "✨ Avtomatik", "callback_data": "dz:mode:auto"},
+                 {"text": "⬅️ Ortga", "callback_data": "dz:back"}])
+    return {"inline_keyboard": rows}
+
+
+def _gallery_items(chat_id: str, page: int) -> list[tuple[int, str, bytes]]:
+    first = page * gallery.PER_PAGE
+    out = []
+    if _is_pro(chat_id):
+        for i, d in enumerate(artdirect.DIRECTIONS[first:first + gallery.PER_PAGE], start=first):
+            out.append((i + 1, d.name, artdirect.preview_jpeg(d.id)))
+    else:
+        for i, key in enumerate(designs.keys()[first:first + gallery.PER_PAGE], start=first):
+            data = designs.strip_bytes(key)
+            if data:
+                out.append((i + 1, designs.meta(key)["name"], data))
+    return out
+
+
+async def _send_gallery(tg: Telegram, chat_id: str, page: int, message_id: int | None = None) -> None:
+    """Galereya: 9 ta dizayn muqovasi raqamlari bilan bitta rasmda; raqam bosilsa — shu dizayn sahifasi."""
+    total = _gallery_total(chat_id)
+    page %= gallery.pages(total)
+    pro = _is_pro(chat_id)
+    title = (f"Uslublar · {total} ta" if pro else f"Dizaynlar · {page + 1}/{gallery.pages(total)} sahifa")
+
+    def _build() -> bytes:
+        return gallery.cached_grid(f"{'pro' if pro else 'oddiy'}-{page}", _gallery_items(chat_id, page), title)
+    data = await asyncio.to_thread(_build)
+    cap = ("🎨 <b>Dizayn tanlang</b>\nRasmdagi raqamni bosing — shu dizaynning muqovasi va ichki slaydlarini "
+           "ko'rasiz. Yoki «✨ Avtomatik»: mavzuga mosini tizim o'zi tanlaydi.")
+    await gallery.show(tg, chat_id, data, cap, _gallery_keyboard(chat_id, page), message_id)
 
 
 def _design_caption(idx: int) -> str:
@@ -477,7 +534,7 @@ async def _send_design_3d(tg: Telegram, chat_id: str, idx: int, message_id: int 
     from bot import canvas3d
     key = designs.keys()[idx]
     ck = "anim3d:" + canvas3d.anim_cache_key(key)
-    cap, kb = _design_caption_3d(idx), _design_keyboard(idx)
+    cap, kb = _design_caption_3d(idx), _design_keyboard(idx, grid=False)
     fid = _ANIM_FILE_IDS.get(ck)
     if not fid:
         async with dbm.Session() as db:
@@ -552,10 +609,8 @@ async def _send_direction(tg: Telegram, chat_id: str, idx: int, message_id: int 
     idx %= len(artdirect.DIRECTIONS)
     photo = await asyncio.to_thread(artdirect.preview_jpeg, artdirect.DIRECTIONS[idx].id)
     cap, kb = _direction_caption(idx), _direction_keyboard(idx)
-    if message_id:
-        await tg.edit_message_media(chat_id, message_id, photo, cap, kb)
-    else:
-        await tg.send_photo(chat_id, photo, cap, kb)
+    kb["inline_keyboard"].insert(2, [{"text": "🔲 Barcha uslublar", "callback_data": "dz:g:0"}])
+    await gallery.show(tg, chat_id, photo, cap, kb, message_id)
 
 
 async def _send_design(tg: Telegram, chat_id: str, idx: int, message_id: int | None = None) -> None:
@@ -570,14 +625,12 @@ async def _send_design(tg: Telegram, chat_id: str, idx: int, message_id: int | N
 
 
 async def _send_design_photo(tg: Telegram, chat_id: str, idx: int, message_id: int | None = None) -> None:
-    photo = await asyncio.to_thread(designs.preview_bytes, designs.keys()[idx])
+    is3d = GEN.get(chat_id, {}).get("key") == "slides:3d"
+    photo = await asyncio.to_thread(designs.preview_bytes if is3d else designs.strip_bytes, designs.keys()[idx])
     if not photo:
         await tg.send_message(chat_id, "❌ Dizayn namunasi yuklanmadi.")
         return
-    if message_id:
-        await tg.edit_message_media(chat_id, message_id, photo, _design_caption(idx), _design_keyboard(idx))
-    else:
-        await tg.send_photo(chat_id, photo, _design_caption(idx), _design_keyboard(idx))
+    await gallery.show(tg, chat_id, photo, _design_caption(idx), _design_keyboard(idx, grid=not is3d), message_id)
 
 
 async def _pick_design(tg: Telegram, db, chat_id: str, key: str, name: str) -> None:
@@ -956,7 +1009,16 @@ async def _on_callback(tg: Telegram, db, cq: dict) -> None:
             await _pick_design(tg, db, chat_id, "auto", "✨ Avtomatik (mavzuga mos)")
         elif sub == "mode" and len(parts) == 3 and parts[2] == "pick":
             await tg.answer_callback(cq_id)
-            await _send_design(tg, chat_id, 0)
+            if GEN.get(chat_id, {}).get("key") == "slides:3d":
+                await _send_design(tg, chat_id, 0)       # 3D — jonli animatsiya karuseli
+            else:
+                await _send_gallery(tg, chat_id, 0)
+        elif sub == "g" and len(parts) == 3 and parts[2].isdigit():
+            await tg.answer_callback(cq_id)
+            await _send_gallery(tg, chat_id, int(parts[2]), message_id)
+        elif sub == "v" and len(parts) == 3 and parts[2].isdigit():
+            await tg.answer_callback(cq_id)
+            await _send_design(tg, chat_id, int(parts[2]), message_id)
         elif sub == "back":
             await tg.answer_callback(cq_id)
             label = _SLIDE_STYLES.get(GEN.get(chat_id, {}).get("key", ""), ("Taqdimot",))[0]

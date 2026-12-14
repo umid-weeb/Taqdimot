@@ -206,6 +206,15 @@ class StrictTG:
             check_markup(p.get("reply_markup"))
             return self._rec("caption", p["chat_id"], caption=cap, reply_markup=p.get("reply_markup"),
                              edit_of=p.get("message_id"))
+        if method == "editMessageMedia":           # file_id bilan (bayt yuklamasdan) almashtirish
+            media = p.get("media") or {}
+            assert isinstance(media, dict) and media.get("media"), "media obyekt bo'lishi kerak"
+            check_markup(p.get("reply_markup"))
+            res = self._rec("media_edit", p["chat_id"], caption=media.get("caption", ""), file=media["media"],
+                            reply_markup=p.get("reply_markup"), edit_of=p.get("message_id"))
+            if res.get("ok"):
+                res["result"]["photo"] = [{"file_id": media["media"]}]
+            return res
         if method == "editMessageReplyMarkup":
             check_markup(p.get("reply_markup"))
             return self._rec("markup", p["chat_id"], reply_markup=p.get("reply_markup"), edit_of=p.get("message_id"))

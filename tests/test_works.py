@@ -153,3 +153,20 @@ def test_dm_confirm_buttons_are_removed_after_sending():
         assert mk and mk[0]["reply_markup"] == {"inline_keyboard": []}
         assert admin.DM.get(ADMIN) is None
     run(go())
+
+
+def test_text_for_another_pending_input_is_not_taken_as_a_comment():
+    from bot import handler
+
+    async def go():
+        tg = StrictTG()
+        await add_user("2001")
+        async with dbm.Session() as db:
+            gid = await dbm.add_generation(db, "2001", "🖥️ Taqdimot (Slayd)", "A", "F1")
+            await db.commit()
+        await send(tg, cb("2001", f"rt:{gid}:2"))
+        handler.JOB["2001"] = {"step": "titul_edit"}                 # eski «Titul tahriri» tugmasi bosildi
+        await send(tg, msg("2001", "OTM: TDIU"))
+        assert (await gen(gid)).feedback == "" and "2001" not in works.FEEDBACK
+        assert tg.has("2001", "Titul ma'lumotlari saqlandi")
+    run(go())
