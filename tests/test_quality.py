@@ -316,3 +316,13 @@ def test_black_photo_keeps_the_model_and_open_bracket_label_is_dropped(monkeypat
                           (255, 255, 255), 3, 330)
     drawn = "".join(t for t, _ in spy.drawn)
     assert "(" not in drawn and drawn.startswith("GAZ")
+
+
+def test_ai_answer_as_a_list_does_not_break_the_order():
+    """AI ba'zan JSON obyekt o'rniga ro'yxat qaytaradi — buyurtma buzilmasligi kerak (Pro, 2026-12-14)."""
+    from bot import slides
+    sl = {"layout": "bento_cards", "elements": [{"type": "text", "role": "title", "text": "A"}]}
+    assert slides._obj([sl], "slides") == {"slides": [sl]}
+    assert slides._obj([{"slides": [sl]}], "slides") == {"slides": [sl]}
+    assert slides._obj({"slides": [sl]}, "slides") == {"slides": [sl]}
+    assert slides._obj("x", "slides") == {} and slides._obj([1, sl], "slides") == {"slides": [sl]}

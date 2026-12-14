@@ -190,6 +190,18 @@ def _as_list(v) -> list:
     return v if isinstance(v, list) else ([] if v is None else [v])
 
 
+def _obj(res, key: str) -> dict:
+    """AI javobi ba'zan obyekt o'rniga ro'yxat bo'ladi ([{...}] yoki to'g'ridan-to'g'ri slaydlar/bo'limlar).
+    Avval bu `'list' object has no attribute 'get'` bilan butun buyurtmani buzardi (2026-12-14, Pro)."""
+    if isinstance(res, dict):
+        return res
+    if isinstance(res, list):
+        if len(res) == 1 and isinstance(res[0], dict) and key in res[0]:
+            return res[0]
+        return {key: [x for x in res if isinstance(x, dict)]}
+    return {}
+
+
 def _s(v, n: int) -> str:
     """Qisqartirish so'z o'rtasida emas (bot/textcut.py)."""
     return textcut.cut(v, n)
@@ -373,6 +385,13 @@ def _query_candidates(q: str, *, max_words: int = 4) -> list[str]:
     clean = not any(w.lower() in _QUERY_FILLER or re.fullmatch(r"\d+[dD]", w) for w in q.split())
     if clean and q.lower() not in (c.lower() for c in out) and len(q.split()) <= max_words:
         out.insert(0, q)
+    # 2 so'zli «bosh» (calvin cycle, chloroplast thylakoid): Commons 4 so'zga ko'pincha 0 beradi. Natijasi
+    # _on_topic'dan o'tadi — ikkala so'z rasm nomi/tavsifida bo'lishi shart (avvalgi «Bustling Silk» xatosi yo'q)
+    # «factors affecting» kabi mavhum bosh olinmaydi (real render: antitelo sxemasi chiqdi)
+    solid = [w for w in content if w.lower() not in _ABSTRACT and not w.lower().endswith("ing")]
+    head = " ".join(solid[:2])
+    if len(solid) >= 2 and len(content) > 2 and head.lower() not in (c.lower() for c in out):
+        out = out[:2] + [head]
     return out[:3]
 
 
@@ -383,7 +402,8 @@ def _subject_core(topic_en: str) -> str:
     return " ".join(core[:4]) or (topic_en or "").strip()
 
 
-async def _enrich_images(deck: dict, sections: list[dict], topic: str, topic_en: str, lang: str) -> None:
+async def _enrich_images(deck: dict, sections: list[dict], topic: str, topic_en: str, lang: str,
+                         vary: bool = True) -> None:
     """Har bir kontent slaydiga mavzuga mos, litsenziyasi toza rasm (Wikimedia Commons / Wikipedia).
 
     Tartib: slaydning o'z so'rovi -> mavzu bo'yicha umumiy rasm hovuzi (takrorsiz). Rasm topilmagan
@@ -428,35 +448,60 @@ async def _enrich_images(deck: dict, sections: list[dict], topic: str, topic_en:
         rasm nomi/tavsifida bo'lsin (yarim moslik — «Statehood Amir» -> AQSh Kongressi — o'tmaydi)."""
         hay = f"{im.get('caption', '')} {im.get('about', '')}"
         qt = images._terms(q)
-        return images._relevance(qt, hay) >= 0.75 or (bool(core_terms) and images._relevance(core_terms, hay) > 0)
+        # mavzu yadrosi yo'li faqat rasm NOMIDA: tavsifdagi tasodifiy so'z («photosynthesis» infraqizil
+        # cherkov surati tavsifida) yetmaydi — real render, 2026-12-14
+        in_name = bool(core_terms) and images._relevance(core_terms, im.get("caption", "")) > 0
+        return images._relevance(qt, hay) >= 0.75 or in_name
 
     async def _chain(qs: list[str], limit: int, photo: bool = False, raw: str = "") -> list[dict]:
         """So'rovlarni tartib bilan sinaydi. Asl so'rov natijasi images.search_photos'ning o'z moslik
-        filtridan o'tgan; qisqartirilgan variantlarniki qo'shimcha tekshiriladi (_on_topic)."""
+        filtridan o'tgan; qisqartirilgan variantlarniki qo'shimcha tekshiriladi (_on_topic).
+        Ilmiy maqola rasmlari (grafik/tajriba/taqqoslash) hech qaysi yo'lda olinmaydi."""
         for q in qs:
-            found = [im for im in await _search(q, limit, photo) if q == raw or _on_topic(q, im)]
+            found = [im for im in await _search(q, limit, photo)
+                     if (q == raw or _on_topic(q, im)) and not images.is_figure(im.get("caption", ""))]
             if found:
                 return found
         return []
 
+    def _pool_ok(im: dict) -> bool:
+        """Umumiy hovuz istalgan slaydga tushadi, shuning uchun eng qat'iy: faqat foto (sxema emas) va
+        mavzu yadrosi so'zi rasm NOMIDA bo'lsin (tavsifdagi tasodifiy so'z yetmaydi)."""
+        return (not im.get("diagram") and bool(core_terms)
+                and images._relevance(core_terms, im.get("caption", "")) > 0)
+
     topic_qs = list(dict.fromkeys(q for q in (topic_en, core if len(core.split()) >= 2 else "") if q))
 
-    async def _all():
-        cover = asyncio.create_task(_chain(list(dict.fromkeys(_query_candidates(cover_q) + topic_qs)), 2, True,
-                                           raw=cover_q))
+    async def _pool() -> list[dict]:
         # umumiy hovuz har doim qat'iy: rasm nomida mavzu yadrosi so'zi bo'lsin (istalgan slaydga tushadi)
-        pool = asyncio.create_task(_chain(topic_qs, max(8, len(content) + 2)))
-        own = await asyncio.gather(*[_chain(_query_candidates(queries[i]), 3, raw=queries[i]) for i in content])
-        pool_found = await pool
-        if not pool_found and core and core.lower() not in (q.lower() for q in topic_qs):
-            pool_found = [im for im in await _search(core, max(8, len(content) + 2)) if _on_topic(core, im)]
-        return await cover, pool_found, own
+        found = [im for im in await _chain(topic_qs, max(8, len(content) + 2), True) if _pool_ok(im)]
+        if not found and core and core.lower() not in (q.lower() for q in topic_qs):
+            found = [im for im in await _search(core, max(8, len(content) + 2), True)
+                     if _on_topic(core, im) and _pool_ok(im) and not images.is_figure(im.get("caption", ""))]
+        return found
 
-    try:
-        cover, pool, own = await asyncio.wait_for(_all(), ENRICH_TIMEOUT)
-    except asyncio.TimeoutError:
-        log.info("rasm qidiruvi %ss dan oshdi — topilganicha qoladi", ENRICH_TIMEOUT)
-        return
+    # muqova: o'z so'rovi; topilmasa — qat'iy mavzu hovuzidan (pastda), umumiy so'rovning tasodifiy natijasidan emas
+    cover_t = asyncio.create_task(_chain(_query_candidates(cover_q), 2, True, raw=cover_q))
+    pool_t = asyncio.create_task(_pool())
+    own_t = [asyncio.create_task(_chain(_query_candidates(queries[i]), 3, raw=queries[i])) for i in content]
+    _done, pending = await asyncio.wait([cover_t, pool_t, *own_t], timeout=ENRICH_TIMEOUT)
+    if pending:   # vaqt tugadi: topilganlari ishlatiladi, qolgan qidiruvlar bekor qilinadi
+        log.info("rasm qidiruvi %ss dan oshdi — %d ta qidiruv bekor, topilganicha qoladi",
+                 ENRICH_TIMEOUT, len(pending))
+        for t in pending:
+            t.cancel()
+
+    def _res(t) -> list[dict]:
+        if not t.done() or t.cancelled():
+            return []
+        if t.exception() is not None:
+            log.info("rasm qidiruvi xato: %r", t.exception())
+            return []
+        return t.result()
+    cover = [im for im in _res(cover_t) if not im.get("diagram")]     # muqovada sxema emas, foto
+    pool, own = _res(pool_t), [_res(t) for t in own_t]
+    if not cover and pool:
+        cover, pool = pool[:1], pool[1:]
 
     used: set[str] = set()
     if cover:
@@ -465,9 +510,15 @@ async def _enrich_images(deck: dict, sections: list[dict], topic: str, topic_en:
     # umumiy hovuz: avval boshqa slaydlarning ortiqcha natijalari (aniq so'rov), keyin mavzu qidiruvi
     spare = [im for found in own for im in found[1:]]
     for i, found in zip(content, own):
-        pick = next((im for im in list(found) + spare + list(pool) if im["url"] not in used), None)
+        # boshqa slayd natijasi faqat shu slaydning o'z so'roviga ham mos bo'lsa (avval istalgan slaydga
+        # berilardi: «Thylakoid membrane» rasmi Kalvin sikli slaydiga tushgan)
+        mine = [im for im in spare if _on_topic(queries[i], im)]
+        pick = next((im for im in list(found) + mine + list(pool) if im["url"] not in used), None)
         if not pick:
+            log.info("rasm: slayd %d — mos rasm topilmadi", i + 1)
             continue
+        src = "o'z so'rovi" if pick in found else ("boshqa slayd natijasi" if pick in mine else "mavzu hovuzi")
+        log.info("rasm: slayd %d <- %s «%s»", i + 1, src, str(pick.get("caption", ""))[:60])
         used.add(pick["url"])
         sl = slides[i]
         # pptx_v2 rasmni har layoutda ko'rsatadi: kartochkali slayd «rasm + matn» bo'ladi, jadval/vaqt
@@ -475,6 +526,25 @@ async def _enrich_images(deck: dict, sections: list[dict], topic: str, topic_en:
         sl["elements"].append(_image_el(pick, role="inline"))
         if sl.get("layout") in _INLINE_LAYOUTS or sl.get("layout") == "closing":
             sl["layout"] = "image_showcase"
+    if vary:          # faqat Oddiy: Pro/3D kitlari o'z ko'rinishini o'zi tanlaydi
+        _vary_layouts(slides)
+
+
+def _vary_layouts(slides: list[dict]) -> None:
+    """Ketma-ket ikki slayd bir xil «rasm chapda + izoh» bo'lmasin (real deck: 4 tasi ketma-ket edi).
+    Ikkinchisi o'z kartochka ko'rinishiga qaytadi — rasm o'ng ustunda (pptx_v2.content_body), shunda rasm
+    chap/o'ng almashadi va kartalar izohlar bilan navbatlashadi. Zich slayd o'zgarmaydi: u yerda pptx_v2
+    o'ng ustun rasmini tashlab yuboradi (_dense) va slayd rasmsiz qolardi."""
+    from . import pptx_v2           # og'ir modul — faqat kerak bo'lganda
+    prev = ""
+    for sl in slides[1:]:
+        lay = sl.get("layout")
+        if lay == "image_showcase" and prev == "image_showcase":
+            p = pptx_v2.parse(sl)
+            if len(p["cards"]) >= 2 and not pptx_v2._dense(p):
+                sl["layout"] = "two_column" if any(cd.get("column") for cd in p["cards"]) else "bento_cards"
+                lay = sl["layout"]
+        prev = lay
 
 
 def _image_el(img: dict, role: str) -> dict:
@@ -516,6 +586,7 @@ async def generate(topic: str, *, slide_count: int = 8, language: str = "o'zbek"
     planner_usr = (_pro_planner_user if pro else _planner_user)(topic, slide_count, language, extra)
     plan = await ai.complete(planner_sys, planner_usr, json_mode=True,
                              temperature=0.5 if pro else 0.6, max_tokens=min(8192, (4096 if pro else 3072) + 220 * slide_count), pro=pro)
+    plan = _obj(plan, "sections")
     title = str(plan.get("title") or topic).strip()
     subtitle = str(plan.get("subtitle") or "").strip()
     topic_en = str(plan.get("topic_en") or "").strip()
@@ -535,7 +606,7 @@ async def generate(topic: str, *, slide_count: int = 8, language: str = "o'zbek"
                                                             _position(i, len(chunk), len(sections))),
                                 json_mode=True, temperature=0.6 if pro else 0.7,
                                 max_tokens=6144 if pro else 4096, pro=pro)
-        all_slides.extend(_as_list(res.get("slides")))
+        all_slides.extend(_as_list(_obj(res, "slides").get("slides")))
 
     deck = normalize_deck({"slides": all_slides, "title": title}, title)
     if not deck["slides"]:
@@ -561,7 +632,7 @@ async def generate(topic: str, *, slide_count: int = 8, language: str = "o'zbek"
             await progress("Mavzuga mos rasmlar tanlanyapti…")
         lang2 = "uz" if "zbek" in language.lower() or language.lower() in ("uz", "o'zbek", "o‘zbek") else "en"
         try:
-            await _enrich_images(deck, sections, topic, topic_en, lang2)
+            await _enrich_images(deck, sections, topic, topic_en, lang2, vary=not pro)
         except Exception as exc:  # noqa: BLE001 — rasm ixtiyoriy, hech qachon generatsiyani buzmaydi
             log.info("rasm boyitish o'tkazib yuborildi: %s", exc)
 

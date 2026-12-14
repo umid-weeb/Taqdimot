@@ -68,17 +68,16 @@ def test_built_slides_have_coloured_background(monkeypatch):
 
 
 # ------------------------------------------------------------------ har kontent slaydida rasm
-def test_every_content_slide_has_a_visual_even_without_any_photo(monkeypatch):
-    """Rasm umuman topilmasa ham kontent slaydida dizayn motivi bor — bo'sh slayd yo'q."""
+def test_without_any_photo_no_filler_picture_is_added(monkeypatch):
+    """Rasm topilmasa mavzuga aloqasiz bezak (motiv) qo'yilmaydi — kontent to'liq kenglikda; slaydda
+    faqat butun slaydli fon teksturasi qoladi."""
     monkeypatch.setattr(pptx_v2, "fetch_image", lambda url: None)
     deck = _bare_deck()
-    slides.insert_references(deck, ["Kitob. — Toshkent, 2021."], "uz")
     prs = Presentation(io.BytesIO(pptx_build.build(deck, "bozor")))
-    raw = deck["slides"]
-    for i, (s, r) in enumerate(zip(prs.slides, raw)):
-        content = i and not r.get("references") and not (i == len(raw) - 1 and r["layout"] == "closing")
-        if content:
-            assert _pictures(s) >= 1, f"slayd {i + 1} ({r['layout']}) rasmsiz"
+    full = (prs.slide_width, prs.slide_height)
+    for i, s in enumerate(prs.slides):
+        extra = [sh for sh in s.shapes if sh.shape_type == MSO_SHAPE_TYPE.PICTURE and (sh.width, sh.height) != full]
+        assert not extra, f"slayd {i + 1}: fon emas rasm bor"
 
 
 def test_enrichment_puts_a_distinct_photo_on_every_content_slide(monkeypatch):
@@ -180,3 +179,140 @@ def test_cover_shows_the_topic_photo_not_only_a_motif():
     without = Image.open(io.BytesIO(designs.cover_png("bozor", "Sarlavha"))).convert("RGB")
     reds = sum(1 for r, g, b in with_photo.resize((96, 54)).getdata() if r > 150 and g < 90 and b < 90)
     assert reds > 100 and with_photo.tobytes() != without.tobytes()
+
+
+# ------------------------------------------------------------------ rasm tanlash qoidalari (2026-12-14)
+def _img_urls(deck):
+    return [[e["url"] for e in s["elements"] if e["type"] == "image"] for s in deck["slides"]]
+
+
+def test_paper_figures_never_reach_a_slide(monkeypatch):
+    """Ilmiy maqola grafiklari («CompDepth Exp», «… vs …») hech qaysi slaydga tushmaydi."""
+    def fake_search(q, *, limit=1, **k):
+        return [{"url": f"https://upload.wikimedia.org/fig-{abs(hash(q))}.jpg", "caption": f"{q} Exp",
+                 "attribution": "", "license": ""},
+                {"url": f"https://upload.wikimedia.org/vs-{abs(hash(q))}.jpg", "caption": f"{q} vs control",
+                 "attribution": "", "license": ""}][:limit]
+    monkeypatch.setattr(images, "search_photos", fake_search)
+    monkeypatch.setattr(images, "uz_to_en", lambda t: "")
+    deck = _bare_deck()
+    sections = [{"image_query": f"digital economy {i}"} for i in range(len(deck["slides"]))]
+    asyncio.run(slides._enrich_images(deck, sections, "Raqamli iqtisodiyot", "Digital economy", "uz"))
+    assert not any(u for urls in _img_urls(deck) for u in urls)
+
+
+def test_topic_pool_takes_only_photos_named_after_the_topic(monkeypatch):
+    """Umumiy hovuz: sxema emas, rasm nomida mavzu yadrosi bo'lgan foto (tavsifdagi so'z yetmaydi)."""
+    def fake_search(q, *, limit=1, **k):
+        if q != "Digital economy":
+            return []
+        return [{"url": "https://upload.wikimedia.org/diag.png", "caption": "Digital economy layers",
+                 "diagram": True, "attribution": "", "license": ""},
+                {"url": "https://upload.wikimedia.org/coin.jpg", "caption": "Coin and flower",
+                 "about": "digital economy", "attribution": "", "license": ""},
+                {"url": "https://upload.wikimedia.org/ok.jpg", "caption": "Digital economy in Tashkent",
+                 "attribution": "", "license": ""}]
+    monkeypatch.setattr(images, "search_photos", fake_search)
+    monkeypatch.setattr(images, "uz_to_en", lambda t: "")
+    deck = _bare_deck()
+    asyncio.run(slides._enrich_images(deck, [], "Raqamli iqtisodiyot", "Digital economy", "uz"))
+    used = {u for urls in _img_urls(deck) for u in urls}
+    assert "https://upload.wikimedia.org/ok.jpg" in used
+    assert not used & {"https://upload.wikimedia.org/diag.png", "https://upload.wikimedia.org/coin.jpg"}
+
+
+def test_image_search_timeout_keeps_what_was_found(monkeypatch):
+    """Vaqt tugasa ham tez topilgan rasmlar slaydlarda qoladi (avval hammasi tashlab yuborilardi)."""
+    import time as _t
+
+    def fake_search(q, *, limit=1, **k):
+        if q.endswith(" 1"):
+            _t.sleep(1.5)                                # bitta sekin qidiruv
+        return [{"url": f"https://upload.wikimedia.org/{abs(hash((q, n)))}.jpg", "caption": q,
+                 "attribution": "", "license": ""} for n in range(limit)]
+    monkeypatch.setattr(images, "search_photos", fake_search)
+    monkeypatch.setattr(images, "uz_to_en", lambda t: "")
+    monkeypatch.setattr(slides, "ENRICH_TIMEOUT", 0.8)
+    deck = _bare_deck()
+    sections = [{"image_query": f"digital economy {i}"} for i in range(len(deck["slides"]))]
+    asyncio.run(slides._enrich_images(deck, sections, "Raqamli iqtisodiyot", "Digital economy", "uz"))
+    assert sum(1 for urls in _img_urls(deck) if urls) >= 2
+
+
+def test_word_stats_become_cards_only_when_no_real_number_is_left():
+    only_words = pptx_v2.parse({"layout": "stat_grid", "elements": [
+        {"type": "text", "role": "title", "text": "Davlat"},
+        {"type": "stat", "stat_val": "Yagona", "stat_lbl": "Markazlashgan boshqaruv"},
+        {"type": "stat", "stat_val": "Yuzlab", "stat_lbl": "Karvonsaroy"}]})
+    assert not only_words["stats"] and [cd["title"] for cd in only_words["cards"]] == ["Yagona", "Yuzlab"]
+    mixed = pptx_v2.parse({"layout": "stat_grid", "elements": [
+        {"type": "stat", "stat_val": "Yagona", "stat_lbl": "Markazlashgan boshqaruv"},
+        {"type": "stat", "stat_val": "27 ta", "stat_lbl": "Viloyat"}]})
+    # stat_grid faqat stats'ni chizadi: so'zli qiymat yo'qolmasligi uchun raqam kartasida qoladi
+    assert {st["val"] for st in mixed["stats"]} == {"27 ta", "Yagona"} and not mixed["cards"]
+
+
+def test_photo_keeps_its_natural_colour_under_a_sepia_design():
+    from PIL import Image
+    src = Image.new("RGB", (40, 40), (20, 120, 220))            # ko'k osmon
+    buf = io.BytesIO()
+    src.save(buf, "JPEG")
+    bid = next(b for b in bundles.ids() if (bundles.get(b).get("design") or {}).get("image") == "sepia")
+    theme = pptx_v2.Theme(bundles.palette(bid), design=bundles.get(bid).get("design"))
+    out = Image.open(io.BytesIO(pptx_v2._treat_image(buf.getvalue(), theme))).convert("RGB").getpixel((20, 20))
+    assert out[2] > out[0] + 60                                  # hali ham ko'k, jigarrang emas
+
+
+def test_photo_slides_do_not_repeat_the_same_layout_back_to_back():
+    card = {"type": "card", "card_title": "Bosqich", "card_body": "Matn"}
+    img = {"type": "image", "role": "inline", "url": "u"}
+    deck = [{"layout": "title", "elements": []}] + [
+        {"layout": "image_showcase", "elements": [card, card, img]} for _ in range(4)]
+    slides._vary_layouts(deck)
+    lays = [s["layout"] for s in deck[1:]]
+    assert lays == ["image_showcase", "bento_cards", "image_showcase", "bento_cards"]
+    assert all(a != b for a, b in zip(lays, lays[1:]))
+
+
+def test_figure_filter_keeps_real_study_pictures():
+    for ok in ("Periodic table of elements", "Electromagnetic spectrum", "Fig tree in Samarkand",
+               "Calvin cycle", "Light reaction graph"):
+        assert not images.is_figure(ok), ok
+    for bad in ("CompDepth Exp", "Natural Photosynthesis vs the Bionic Leaf", "Fig. 3 chloroplast",
+                "A combined electrochemical-biological system for the production"):
+        assert images.is_figure(bad), bad
+
+
+def test_long_query_also_tries_its_two_word_head():
+    assert "calvin cycle" in slides._query_candidates("calvin cycle biochemical pathway chloroplast stroma")
+
+
+def test_pictures_labelled_in_a_foreign_language_are_skipped():
+    for bad in ("Plant cell structure-ru-v2", "Thylakoid membrane bg", "PIA21425 - TRAPPIST-1 Statistics Table"):
+        assert images.is_figure(bad), bad
+    for ok in ("Registan 01", "Amir Temur Square", "Photosynthesis (en)", "Mars geostationary solar"):
+        assert not images.is_figure(ok), ok
+
+
+def test_dense_photo_slide_keeps_its_photo_layout():
+    """Zich slaydda o'ng ustun rasmi tushib qoladi — shuning uchun u «rasm + izoh»da qoladi."""
+    long = {"type": "card", "card_title": "Bosqich", "card_body": "Juda uzun izoh matni. " * 18}
+    img = {"type": "image", "role": "inline", "url": "https://upload.wikimedia.org/a.jpg"}
+    deck = [{"layout": "title", "elements": []}] + [
+        {"layout": "image_showcase", "elements": [long, long, long, img]} for _ in range(2)]
+    slides._vary_layouts(deck)
+    assert [s["layout"] for s in deck[1:]] == ["image_showcase", "image_showcase"]
+
+
+def test_transparent_png_is_laid_on_white_not_black():
+    rgba = Image.new("RGBA", (40, 40), (0, 0, 0, 0))
+    buf = io.BytesIO()
+    rgba.save(buf, "PNG")
+    bid = next(b for b in bundles.ids() if (bundles.get(b).get("design") or {}).get("image") in ("sepia", "tint"))
+    theme = pptx_v2.Theme(bundles.palette(bid), design=bundles.get(bid).get("design"))
+    px = Image.open(io.BytesIO(pptx_v2._treat_image(buf.getvalue(), theme))).convert("L").getpixel((20, 20))
+    assert px > 180
+
+
+def test_abstract_words_do_not_form_a_head_query():
+    assert "factors affecting" not in slides._query_candidates("factors affecting photosynthesis rate graph light")

@@ -149,6 +149,25 @@ _WORD_RE = re.compile(r"[a-z][a-z0-9]{2,}")
 # Akademik botda ochiq-sochiq kontentni chetlab o'tish uchun minimal bloklist.
 _EXPLICIT = re.compile(r"nud|naked|porn|erotic|sex|breast|penis|vagina|genital|nsfw", re.IGNORECASE)
 _DIAGRAM_RE = re.compile(r"diagram|scheme|schema|schematic|labell?ed|anatomy|structure|infographic|svg")
+# Ilmiy maqola rasmi (tajriba grafigi, taqqoslash) — slaydda tushunarsiz, ko'pincha chet tilidagi yozuvli.
+# Faqat maqolaga xos belgilar: «Periodic table», «spectrum», «graph» kabi to'g'ri o'quv rasmlari o'tadi.
+# Real misollar (2026-12-14): «CompDepth Exp», «A combined electrochemical–biological system for…»,
+# «Natural Photosynthesis vs the Bionic Leaf».
+_FIGURE_RE = re.compile(r"\b(exp|fig\.?\s*\d+|figure\s*\d+|et al|vs|versus|system for|journal|abstract|"
+                        r"poster|screenshot|statistics)\b", re.I)
+
+
+# Commons fayl nomidagi til belgisi: «Plant cell structure-ru-v2», «Thylakoid membrane bg» — rasm ichidagi
+# yozuvlar o'sha tilda (o'zbek talaba uchun tushunarsiz). Inglizcha (en) va o'zbekcha (uz) o'tadi.
+_FOREIGN_LABEL_RE = re.compile(
+    r"(?:[-_ (]|^)(ru|bg|de|es|fr|it|pt|nl|pl|cs|sk|uk|be|sr|hr|sl|hu|ro|el|tr|fa|ar|he|zh|ja|ko|ca|sv|fi|da|no|"
+    r"vi|id|th|hi)(?:[-_ ]?v?\d+)?\)?\s*$", re.I)
+
+
+def is_figure(caption: str) -> bool:
+    """Slaydga yaramaydigan rasm: ilmiy maqola grafigi yoki chet tilidagi yozuvli sxema."""
+    c = (caption or "").strip()
+    return bool(_FIGURE_RE.search(c) or _FOREIGN_LABEL_RE.search(c))
 
 
 def _terms(text: str) -> List[str]:
@@ -307,7 +326,7 @@ def search_photos(query: str, *, limit: int = 1, lang: str = "uz", prefer_photo:
                     "source": "Wikimedia Commons", "width": w, "height": h,
                     "attribution": (f"{artist} / Wikimedia Commons" if artist else "Wikimedia Commons")[:160],
                     "license": _plain(((meta.get("LicenseShortName") or {}).get("value")) or "")[:40],
-                    "about": about[:200]}))
+                    "about": about[:200], "diagram": is_diagram}))
             cands.sort(key=lambda sc: -sc[0])
             for _, c in cands:
                 if len(results) >= limit:

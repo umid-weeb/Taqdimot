@@ -456,11 +456,13 @@ def _lighten(color: str):
     return lambda ch, b: max(b, s[ch])
 
 
+TREAT_STRENGTH = 0.25   # dizayn ohangining ulushi (0 — tabiiy rasm, 1 — to'liq sepia/duotone)
+
+
 def _treat_image(data: bytes, theme: "Theme") -> bytes:
-    """The bundle's photo treatment, computed the way the browser draws
-    treatment.tsx: the same CSS filter chain, then the same colour layers
-    with the same blend modes, so a photo has one tone on the site and in
-    the file."""
+    """The bundle's photo treatment (the treatment.tsx filter chain and blend
+    layers), mixed back over the original at TREAT_STRENGTH so the photo
+    keeps its natural colour with only a hint of the design's tone."""
     treat = theme.image_treat
     if treat not in ("sepia", "duotone", "tint"):
         return data
@@ -468,7 +470,14 @@ def _treat_image(data: bytes, theme: "Theme") -> bytes:
         from PIL import Image
         img = Image.open(io.BytesIO(data))
         img.load()
+        if img.mode in ("RGBA", "LA", "P"):
+            # shaffof PNG (sxema/SVG nusxasi): oq qog'ozga qo'yiladi — convert("RGB") foni qora qilardi
+            rgba = img.convert("RGBA")
+            paper = Image.new("RGB", rgba.size, (255, 255, 255))
+            paper.paste(rgba, mask=rgba.getchannel("A"))
+            img = paper
         img = img.convert("RGB")
+        orig = img
         light = _web_light(theme.bg)
         if treat == "sepia":
             img = _matrix(img, _m_sepia(0.7))
@@ -487,6 +496,9 @@ def _treat_image(data: bytes, theme: "Theme") -> bytes:
             img = _lut(img, _contrast(1.03))
             img = _matrix(img, _m_saturate(0.9))
             img = _lut(img, _soft_light(theme.accent))
+        # buyurtma: rasm tabiiy rangida qoladi, dizayn ohangi faqat yengil (to'liq sepia/duotone real
+        # renderlarda rasmni xira va «eski» ko'rsatdi, 2026-12-14)
+        img = Image.blend(orig, img, TREAT_STRENGTH)
         buf = io.BytesIO()
         img.save(buf, "JPEG", quality=88, optimize=True)
         return buf.getvalue()
@@ -552,6 +564,7 @@ def _num(v) -> Optional[float]:
 def parse(slide: dict) -> dict:
     p = {"title": "", "subtitle": "", "texts": [], "cards": [], "steps": [], "stats": [], "charts": [], "events": [],
          "table": None, "quote": None, "quadrants": [], "images": [], "agenda": []}
+    words: List[dict] = []
     for e in slide.get("elements") or []:
         if not isinstance(e, dict):
             continue
@@ -580,7 +593,10 @@ def parse(slide: dict) -> dict:
                                    "desc": _s(e.get("step_desc"), 260)})
         elif t == "stat" or e.get("stat_val"):
             val = _s(e.get("stat_val"), 16)
-            if val:
+            if val and not any(ch.isdigit() for ch in val):
+                # «Yagona», «Yuzlab» — raqam emas: katta raqam kartasida bo'sh ko'rinadi (pastda kartaga o'tadi)
+                words.append({"title": val, "body": _s(e.get("stat_lbl"), 260)})
+            elif val:
                 p["stats"].append({"val": val, "lbl": _s(e.get("stat_lbl"), 80), "source": _s(e.get("source"), 80),
                                    "estimate": e.get("is_estimate") is True})
         elif t == "chart":
@@ -612,6 +628,13 @@ def parse(slide: dict) -> dict:
                                 "attribution": _s(e.get("attribution"), 160), "license": _s(e.get("license"), 40)})
     if not p["title"]:
         p["title"] = _s(slide.get("title"), 300)
+    # so'zli «raqam»lar: raqamli statistika bo'lmasa kartaga aylanadi; bo'lsa raqam kartasida qoladi
+    # (stat_grid slaydi faqat stats'ni chizadi — kartaga o'tgan bo'lsa yo'qolardi)
+    if words and not p["stats"]:
+        p["cards"].extend(words)
+    else:
+        p["stats"].extend({"val": w["title"], "lbl": cut(w["body"], 80), "source": "", "estimate": False}
+                          for w in words)
     return p
 
 
@@ -745,8 +768,7 @@ class Canvas:
                 # a hand-drawn template's own drawing: whole, laid into the board
                 data, cover = _ink_blend(data, self.t), False
             if cover:
-                if not url.startswith("motif:"):     # motiv allaqachon dizayn rangida
-                    data = _treat_image(data, self.t)
+                data = _treat_image(data, self.t)
                 pic = self.slide.shapes.add_picture(io.BytesIO(data), px(x), px(y), px(w), px(h))
                 img_r, box_r = iw / ih, w / h
                 if img_r > box_r:
@@ -848,7 +870,7 @@ def cards_grid(c: Canvas, cards: List[dict], x=PAD_X, y=BODY_Y, w=BODY_W, h=BODY
     t_h = max(text_h(cd["title"], inner, ts, em=EM_BOLD, spacing=1.0) for cd in lst)
     body_room = avail - top - t_h - 12 - 26
     # matn hech qachon sarlavhadan katta bo'lmaydi (ierarxiya)
-    bs = fit([cd["body"] for cd in lst], inner, body_room, min(24 if n <= 3 else 21 if n <= 4 else 18, ts - 3), 13)
+    bs = fit([cd["body"] for cd in lst], inner, body_room, min(24 if n <= 3 else 21 if n <= 4 else 18, ts - 3), 15)
     need = top + t_h + 12 + max(text_h(cd["body"], inner, bs) for cd in lst) + 30
     ch = max(min(avail, need), 150)
     oy = y + (h - (ch * rows + gap * (rows - 1))) / 2
@@ -1052,7 +1074,7 @@ def stat_grid(c: Canvas, stats: List[dict], bx: float = PAD_X, bw: float = BODY_
     inner = w - 56
     longest = max(len(s["val"]) for s in lst)
     size = min(96 if n == 1 else 84 if n == 2 else 68 if n == 3 else 56, int(inner / (0.7 * max(1, longest))))
-    ls = fit([s["lbl"] for s in lst], inner, 120, 22 if n <= 3 else 19, 14)
+    ls = fit([s["lbl"] for s in lst], inner, 120, 22 if n <= 3 else 19, 16)
     lbl_h = max(text_h(s["lbl"], inner, ls) for s in lst)
     h = 40 + size * 1.25 + 18 + lbl_h + 40
     top = BODY_Y + max(0, (BODY_H - h) / 2 - 10)
@@ -1588,22 +1610,10 @@ def _closing_author(c: "Canvas", name: str, language: str) -> None:
 
 
 def _wants_visual(raw: dict, layout: str, last: bool) -> bool:
-    """Kontent slaydmi (rasm yoki motiv bo'lishi shart): muqova, oxirgi xulosa va adabiyotlar emas."""
+    """Kontent slaydmi (mos rasm bo'lsa qo'yiladi): muqova, oxirgi xulosa va adabiyotlar emas."""
     if raw.get("references") or layout in ("title", "hero_image"):
         return False
     return not (layout == "closing" and last)
-
-
-def _add_motif(p: dict, images: Dict[str, bytes], bundle_id: Optional[str], idx: int) -> None:
-    try:
-        from . import designs
-        key = f"motif:{bundle_id or ''}:{idx % 4}"
-        if key not in images:
-            images[key] = designs.motif_png(bundle_id or "", variant=idx)
-        p["images"] = [i for i in p["images"] if i["hero"] or i.get("background")] + [
-            {"url": key, "caption": "", "hero": False, "background": False, "attribution": "", "license": ""}]
-    except Exception as exc:  # noqa: BLE001 — motiv bezak; xato slaydni buzmasin
-        log.info("pptx motif skipped: %s", exc)
 
 
 def build(deck: dict, palette: Dict[str, str], language: str = "uz", display_font: str = "Arial",
@@ -1645,9 +1655,10 @@ def build(deck: dict, palette: Dict[str, str], language: str = "uz", display_fon
         layout = layout_of(str(raw.get("layout") or ""), p, idx, total)
         last = idx == total - 1
         if _wants_visual(raw, layout, last) and not threed and not (_dense(p) and layout != "image_showcase"):
-            if not any(images.get(i["url"]) for i in p["images"] if not i["hero"] and not i.get("background")):
-                _add_motif(p, images, bundle_id, idx)       # rasm topilmadi — dizayn motivi, bo'sh slayd emas
-            if layout == "closing":                          # o'rtadagi bo'lim slaydi rasm bilan ko'rsatiladi
+            # mos rasm topilmasa slayd to'liq kenglikda (matn yirikroq) — mavzuga aloqasiz bezak (motiv) qo'yilmaydi:
+            # real renderlarda u bo'sh joy to'ldiruvchi bo'lib ko'rindi (2026-12-14)
+            real = any(images.get(i["url"]) for i in p["images"] if not i["hero"] and not i.get("background"))
+            if real and layout == "closing":                 # o'rtadagi bo'lim slaydi rasm bilan ko'rsatiladi
                 layout = "image_showcase"
         # Muqova (title): karusel preview'i bilan AYNAN bir renderer — to'liq-bleed
         # jasur editorial cover (designs.cover_png). Mijoz tanlagan dizayn = fayl muqovasi.

@@ -63,7 +63,6 @@ def test_kit_error_falls_back_to_classic(monkeypatch, caplog):
     def boom(*a, **k):
         raise RuntimeError("test")
     monkeypatch.setattr(prokit.Consulting, "cards", boom)
-    monkeypatch.setattr(pptx_v2, "_add_motif", lambda *a, **k: None)   # motivli slayd kit tanasiga kirmaydi
     deck = DECKS["stress-max"]
     with caplog.at_level(logging.WARNING, logger="buyurtma.pptx"):
         data = pptx_build.build(json.loads(json.dumps(deck)), artdirect.sample_spec("consulting").bundle_id)
