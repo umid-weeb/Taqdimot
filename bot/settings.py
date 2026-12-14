@@ -93,6 +93,8 @@ def _build() -> list[Spec]:
         Spec("pay:min", "Eng kam to'lov summasi (so'm)", "int", 5_000, 1_000, 10_000_000, "pay"),
         Spec("pay:max", "Eng ko'p to'lov summasi (so'm)", "int", 2_000_000, 1_000, 50_000_000, "pay"),
         Spec("pay:daily", "Bir foydalanuvchi kuniga nechta ariza", "int", 3, 1, 50, "pay"),
+        Spec("pay:starter", "Boshlang'ich balans — yangi foydalanuvchiga (so'm)", "int", 0, 0, 1_000_000, "pay",
+             hint="Ro'yxatdan o'tganda (telefon yuborganda) bir marta beriladi. 0 = berilmaydi."),
         Spec("misc:menu_push", "Yangilanishdan keyin menyuni faol foydalanuvchilarga yuborish", "bool", True,
              group="misc", hint="Ovozsiz xabar, sekin tarqatiladi. Qolganlar keyingi bosishda oladi."),
         Spec("misc:menu_push_days", "Menyu yuboriladigan faollik oynasi (kun)", "int", 30, 1, 365, "misc"),

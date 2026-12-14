@@ -496,6 +496,8 @@ async def on_admin_text(tg, db, chat_id: str, mode: str, text: str) -> bool:
 
 
 # ================================================================ admin panel: «💳 To'lovlar»
+_STARTER_IDX = next(i for i, sp in enumerate(settings.SPECS) if sp.key == "pay:starter")
+
 async def _sum_since(db, since: datetime) -> tuple[int, int]:
     row = (await db.execute(select(func.coalesce(func.sum(dbm.Payment.approved_amount), 0), func.count())
                             .where(dbm.Payment.status == "approved", dbm.Payment.reviewed_at >= since))).one()
@@ -518,11 +520,13 @@ async def section_view(db) -> tuple[str, dict]:
     t = (f"💳 <b>To'lovlar (chek orqali)</b>\n\nKutilayotgan: <b>{pending}</b>\n"
          f"Bugun: <b>{pricing.fmt(d_sum)}</b> ({d_n} ta) · Shu oy: <b>{pricing.fmt(m_sum)}</b> ({m_n} ta)\n"
          f"{card_line}\nLimit: {pricing.fmt(cur['pay:min'])} – {pricing.fmt(cur['pay:max'])}, "
-         f"kuniga {cur['pay:daily']} ta ariza")
+         f"kuniga {cur['pay:daily']} ta ariza\n"
+         f"🎁 Boshlang'ich balans (yangi foydalanuvchiga): <b>{pricing.fmt(cur['pay:starter'])}</b>")
     rows = [[{"text": f"⏳ Kutilayotganlar ({pending})", "callback_data": "pay:list:pending"},
              {"text": "📜 Tarix", "callback_data": "pay:list:hist"}],
             [{"text": "🏦 Kartalar", "callback_data": "pay:cards"},
-             {"text": "⚙️ Limitlar", "callback_data": "pay:limits"}]]
+             {"text": "⚙️ Limitlar", "callback_data": "pay:limits"}],
+            [{"text": "🎁 Boshlang'ich balans", "callback_data": f"adm:cfg:e:{_STARTER_IDX}"}]]
     return t, admin._with_back(rows)
 
 

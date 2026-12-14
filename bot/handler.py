@@ -10,6 +10,7 @@ import time
 from bot import (admin, ai, artdirect, author, bundles, config, db as dbm, designs, docs, events, gallery, infografika,
                  krosvord, menu, menusync, partner, payments, pptx_build, pricing, quiz, settings, slides, source, titul, works)
 from bot.tg import Telegram
+from sqlalchemy import or_, update as sa_update
 
 log = logging.getLogger("buyurtma.handler")
 
@@ -192,8 +193,22 @@ async def _on_message(tg: Telegram, db, msg: dict) -> None:
         u = (await db.scalars(dbm.select(dbm.User).where(dbm.User.chat_id == chat_id))).first()
         phone = msg["contact"].get("phone_number")
         was_registered = bool(u and u.phone)  # avval ham ro'yxatdan o'tganmi?
-        if u is not None and phone:
-            u.phone = phone or u.phone
+        if u is not None and phone and not was_registered:
+            # birinchi ro'yxatdan o'tish ATOMIK: bir vaqtda kelgan ikki kontaktdan faqat bittasi telefonni yozadi
+            # (rowcount=1) — boshlang'ich balans va referal ham faqat o'shanda, bir marta beriladi
+            res = await db.execute(sa_update(dbm.User).where(dbm.User.chat_id == chat_id,
+                                                             or_(dbm.User.phone == "", dbm.User.phone.is_(None)))
+                                   .values(phone=phone))
+            was_registered = res.rowcount != 1
+            await db.refresh(u)
+        elif u is not None and phone:
+            u.phone = phone
+        starter_note, starter = "", 0
+        if u is not None and phone and not was_registered:
+            starter = int(await settings.get(db, "pay:starter"))
+            if starter > 0:
+                await pricing.credit(db, chat_id, starter, "starter", note="boshlang'ich balans")
+                starter_note = f"\n🎁 Boshlang'ich balans: +{pricing.fmt(starter)}"
         # referral mukofoti — faqat birinchi ro'yxatdan o'tishda, bir marta; summalar admin panelda
         ref = PENDING_REF.pop(chat_id, None)
         ref_note = ""
@@ -217,12 +232,13 @@ async def _on_message(tg: Telegram, db, msg: dict) -> None:
         await db.commit()
         if not was_registered and phone:
             events.fire(tg, "referral" if ref_note else "signup",
-                        f"🆕 <b>Yangi foydalanuvchi</b>\n👤 {events.who(frm, uid)}{ref_note}")
+                        f"🆕 <b>Yangi foydalanuvchi</b>\n👤 {events.who(frm, uid)}{starter_note}{ref_note}")
         # OsonSlayd bazasiga mirror (fire-and-forget; sozlanmagan bo'lsa no-op)
         name = " ".join(x for x in (frm.get("first_name"), frm.get("last_name")) if x).strip() or (u.name if u else "")
         partner.mirror_user(telegram_id=uid, name=name, username=frm.get("username") or "",
                             phone=phone or (u.phone if u else ""))
-        await tg.send_message(chat_id, "✅ Raqamingiz qabul qilindi! 🎉",
+        gift = f"\n🎁 Balansingizga boshlang'ich {pricing.fmt(starter)} qo'shildi." if starter_note else ""
+        await tg.send_message(chat_id, "✅ Raqamingiz qabul qilindi! 🎉" + gift,
                               reply_markup={"remove_keyboard": True})
         if config.OSONSLAYD_BOT_URL:
             await tg.send_message(chat_id, "➕ <b>OsonSlayd</b> — hujjat, taqdimot va kurs ishlari uchun to'liq "

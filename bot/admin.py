@@ -307,7 +307,8 @@ _CFG_TITLE = {"svc": "🧩 <b>Xizmatlar</b>\nO'chirilgan xizmat menyuda qoladi, 
               "ev": "🔔 <b>Admin xabarnomalari</b>\nQaysi hodisalar haqida xabar kelsin. Log-chat berilsa, hammasi o'sha yerga.",
               "quiz": "🧠 <b>Quiz sozlamalari</b>\n«Test yaratish» narxi — «💵 Narxlar» bo'limida.",
               "misc": "⚙️ <b>Boshqa sozlamalar</b>",
-              "pay": "💳 <b>To'lov limitlari</b>\nChek orqali to'ldirish: summa oralig'i va kunlik ariza soni.",
+              "pay": "💳 <b>To'lov sozlamalari</b>\nChek orqali to'ldirish: summa oralig'i, kunlik ariza soni va "
+                     "yangi foydalanuvchiga beriladigan boshlang'ich balans.",
               "ref": "🎁 <b>Referal tizimi</b>"}
 _IDX = {spec.key: i for i, spec in enumerate(settings.SPECS)}
 
@@ -418,7 +419,8 @@ async def _stats_view(db) -> tuple[str, dict]:
 async def _ledger_view(db, cid: str) -> str:
     rows = (await db.scalars(select(dbm.Ledger).where(dbm.Ledger.chat_id == str(cid))
                              .order_by(dbm.Ledger.id.desc()).limit(15))).all()
-    names = {"charge": "yechildi", "refund": "qaytarildi", "topup": "to'ldirildi", "referral": "referal"}
+    names = {"charge": "yechildi", "refund": "qaytarildi", "topup": "to'ldirildi", "referral": "referal",
+             "starter": "boshlang'ich balans"}
     out = [f"📜 <b>Balans tarixi</b> · <code>{events.esc(cid)}</code>"]
     for r in rows:
         when = r.created_at.strftime("%m-%d %H:%M") if r.created_at else ""
